@@ -1,6 +1,8 @@
+import { quote } from '../utils/pricing.js';
+import { escapeHTML } from "../utils/storage.js";
 // Aracribs - Slide-out Cart Drawer with Free Shipping Bar & Coupon Engine
 import { cartState, discountState } from '../utils/storage.js';
-import { formatPrice, getDiscountedAmount } from '../utils/currency.js';
+import { formatPrice } from '../utils/currency.js';
 import { renderProductVisual } from '../utils/productVisuals.js';
 import { PRODUCTS } from '../data/products.js';
 
@@ -39,15 +41,12 @@ export class CartDrawer {
     const cart = cartState.get();
     const subtotal = cartState.subtotal();
     const freeShippingThreshold = 2500;
-    const isFreeShipping = subtotal >= freeShippingThreshold;
+    const isFreeShipping = subtotal >= freeShippingThreshold || discountState.get()?.code==='FREESHIP';
     const progressPercent = Math.min(100, (subtotal / freeShippingThreshold) * 100);
     const amountAway = Math.max(0, freeShippingThreshold - subtotal);
 
     const activeDiscount = discountState.get();
-    const discountAmount = getDiscountedAmount(subtotal, activeDiscount);
-    const shipping = (isFreeShipping || (activeDiscount && activeDiscount.freeShipping)) ? 0 : 199;
-    const tax = Math.round((subtotal - discountAmount) * 0.05); // 5% GST
-    const grandTotal = Math.max(0, (subtotal - discountAmount) + shipping + tax);
+    const {discountAmount,shippingCost:shipping,tax,total:grandTotal}=quote(subtotal,activeDiscount?.code);
 
     // Cross sell: recommend Arachnidirt or Cork round if not in cart
     const crossSellItem = PRODUCTS.find(p => p.id === 'arachnidirt-original-4qt' && !cart.some(i => i.id === p.id))
@@ -89,23 +88,23 @@ export class CartDrawer {
           ` : `
             <div class="cart-items-list">
               ${cart.map((item, idx) => `
-                <div class="cart-item-row" data-id="${item.id}" data-variant="${item.variant}">
+                <div class="cart-item-row" data-id="${item.id}" data-variant="${escapeHTML(item.variant)}">
                   <div class="cart-item-thumb">
                     ${renderProductVisual(item.type || 'slider', item.id, { height: '80px' })}
                   </div>
 
                   <div class="cart-item-info">
                     <div class="cart-item-header">
-                      <h4 class="cart-item-name">${item.name}</h4>
-                      <button class="cart-remove-btn" data-id="${item.id}" data-variant="${item.variant}" title="Remove item">&times;</button>
+                      <h4 class="cart-item-name">${escapeHTML(item.name)}</h4>
+                      <button class="cart-remove-btn" data-id="${item.id}" data-variant="${escapeHTML(item.variant)}" title="Remove item">&times;</button>
                     </div>
-                    <div class="cart-item-variant">${item.variant}</div>
+                    <div class="cart-item-variant">${escapeHTML(item.variant)}</div>
                     
                     <div class="cart-item-bottom">
                       <div class="cart-qty-pill">
-                        <button class="cart-qty-btn minus" data-id="${item.id}" data-variant="${item.variant}">-</button>
+                        <button class="cart-qty-btn minus" data-id="${item.id}" data-variant="${escapeHTML(item.variant)}">-</button>
                         <span>${item.quantity}</span>
-                        <button class="cart-qty-btn plus" data-id="${item.id}" data-variant="${item.variant}">+</button>
+                        <button class="cart-qty-btn plus" data-id="${item.id}" data-variant="${escapeHTML(item.variant)}">+</button>
                       </div>
 
                       <div class="cart-item-price">
@@ -143,7 +142,7 @@ export class CartDrawer {
             <div class="coupon-box">
               ${activeDiscount ? `
                 <div class="active-discount-chip">
-                  <span>🏷️ <strong>${activeDiscount.code}</strong> (${activeDiscount.label})</span>
+                  <span>🏷️ <strong>${escapeHTML(activeDiscount.code)}</strong> (${activeDiscount.label})</span>
                   <button id="removeDiscountBtn" title="Remove code">&times;</button>
                 </div>
               ` : `
@@ -163,7 +162,7 @@ export class CartDrawer {
               
               ${activeDiscount ? `
                 <div class="summary-line discount-line">
-                  <span>Discount (${activeDiscount.code})</span>
+                  <span>Discount (${escapeHTML(activeDiscount.code)})</span>
                   <span>-${formatPrice(discountAmount)}</span>
                 </div>
               ` : ''}
@@ -178,7 +177,7 @@ export class CartDrawer {
                 <span>${formatPrice(tax)}</span>
               </div>
 
-              <div class="summary-line total-line">
+              <div class="summary-line"><span>COD handling</span><span>₹99</span></div><div class="summary-line total-line">
                 <strong>Total</strong>
                 <strong class="grand-total-val">${formatPrice(grandTotal)}</strong>
               </div>
@@ -190,7 +189,7 @@ export class CartDrawer {
             </button>
 
             <div class="cart-guarantee-note">
-              <span>🔒 256-Bit Encrypted Checkout • Safe Transit Guarantee</span>
+              <span>Pay when your order arrives</span>
             </div>
           </div>
         ` : ''}
@@ -293,7 +292,7 @@ export class CartDrawer {
           discountState.set({ code: 'ARACHNID', type: 'fixed', value: 500, label: '₹500 Invert Keeper Credit' });
           window.dispatchEvent(new CustomEvent('toast:show', { detail: { message: '₹500 Discount applied!' } }));
         } else {
-          window.dispatchEvent(new CustomEvent('toast:show', { detail: { message: 'Invalid promo code. Try CRIB10' } }));
+          couponInput.setCustomValidity('Invalid promo code. Try CRIB10'); couponInput.reportValidity(); couponInput.oninput=()=>couponInput.setCustomValidity('');
         }
       });
     }

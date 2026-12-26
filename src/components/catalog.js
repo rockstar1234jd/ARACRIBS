@@ -26,27 +26,46 @@ export class ProductCatalog {
     this.renderLayout();
     this.bindEvents();
     this.updateProductList();
+    window.addEventListener('currency:updated', () => this.updateProductList());
+    window.addEventListener('wishlist:updated', () => this.updateProductList());
+    window.addEventListener('compare:updated', () => this.updateProductList());
+    window.addEventListener('catalog:refresh', () => this.loadLiveProducts());
     await this.loadLiveProducts();
   }
 
   async loadLiveProducts() {
     try {
       const live = await api.getProducts();
-      if (live && Array.isArray(live) && live.length > 0) {
-        this.products = live;
+      if (live && Array.isArray(live)) {
+        this.container.querySelector('#catalogStatus').textContent = '';
+        PRODUCTS.splice(0, PRODUCTS.length, ...live);
+        cartState.reprice(PRODUCTS);
+        this.products = PRODUCTS;
+        const ceiling = Math.max(20000, ...live.map((p) => Math.ceil(p.price / 500) * 500));
+        const range = this.container.querySelector('#filterPriceRange');
+        if (Number(range.value) === Number(range.max)) {
+          this.maxPrice = ceiling;
+          this.container.querySelector('#priceValDisplay').textContent = formatPrice(ceiling);
+        }
+        range.max = ceiling;
+        range.value = this.maxPrice;
+        window.dispatchEvent(new Event('products:loaded'));
         this.updateProductList();
       }
-    } catch (e) {}
+    } catch (e) {
+      this.container.querySelector('#catalogStatus').textContent =
+        'Offline catalog. Stock and checkout require a connection.';
+    }
   }
 
   renderLayout() {
     this.container.innerHTML = `
       <section class="catalog-section" id="catalog">
-        <div class="catalog-header-bar">
+        <p id="catalogStatus" role="status"></p><div class="catalog-header-bar">
           <div class="catalog-title-col">
-            <span class="section-eyebrow">PRECISION HABITATS & BOTANICALS</span>
-            <h2 class="section-title">The Complete Invertebrate Collection</h2>
-            <p class="section-desc">Explore crystal-clear cast acrylic enclosures, proprietary bioactive soils, and artisan terrarium decor.</p>
+            <span class="section-eyebrow">THE ARACRIBS STORE</span>
+            <h2 class="section-title">Shop the collection</h2>
+            <p class="section-desc">Illustrative setups. See each product for dimensions and included items.</p>
           </div>
 
           <div class="catalog-view-tools">
@@ -75,11 +94,13 @@ export class ProductCatalog {
         <!-- Category Pills Ribbon -->
         <div class="category-tabs-scroll">
           <div class="category-tabs">
-            ${CATEGORIES.map(cat => `
+            ${CATEGORIES.map(
+              (cat) => `
               <button class="cat-tab ${cat.id === this.activeCategory ? 'active' : ''}" data-category="${cat.id}">
                 <span>${cat.name}</span>
               </button>
-            `).join('')}
+            `,
+            ).join('')}
           </div>
         </div>
 
@@ -97,8 +118,8 @@ export class ProductCatalog {
             </div>
 
             <div class="filter-chip price-slider-chip">
-              <label>Max Price: <span id="priceValDisplay">₹20,000</span></label>
-              <input type="range" id="filterPriceRange" min="500" max="20000" step="500" value="20000" class="chip-range" />
+              <label>Max Price: <span id="priceValDisplay">${formatPrice(this.maxPrice)}</span></label>
+              <input type="range" id="filterPriceRange" min="500" max="${this.maxPrice}" step="500" value="${this.maxPrice}" class="chip-range" />
             </div>
 
             <label class="filter-checkbox-chip">
@@ -122,9 +143,9 @@ export class ProductCatalog {
 
   bindEvents() {
     // Category tabs
-    this.container.querySelectorAll('.cat-tab').forEach(tab => {
+    this.container.querySelectorAll('.cat-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
-        this.container.querySelectorAll('.cat-tab').forEach(t => t.classList.remove('active'));
+        this.container.querySelectorAll('.cat-tab').forEach((t) => t.classList.remove('active'));
         tab.classList.add('active');
         this.activeCategory = tab.dataset.category;
         this.updateProductList();
@@ -132,9 +153,9 @@ export class ProductCatalog {
     });
 
     // View switch
-    this.container.querySelectorAll('.view-btn').forEach(btn => {
+    this.container.querySelectorAll('.view-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.container.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+        this.container.querySelectorAll('.view-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         this.viewMode = btn.dataset.view;
         const pCont = document.getElementById('productsContainer');
@@ -182,17 +203,11 @@ export class ProductCatalog {
         this.updateProductList();
       });
     }
-
-    // Storage listeners
-    window.addEventListener('currency:updated', () => this.updateProductList());
-    window.addEventListener('wishlist:updated', () => this.updateProductList());
-    window.addEventListener('compare:updated', () => this.updateProductList());
-    window.addEventListener('catalog:refresh', () => this.loadLiveProducts());
   }
 
   setCategory(catId) {
     this.activeCategory = catId;
-    this.container.querySelectorAll('.cat-tab').forEach(t => {
+    this.container.querySelectorAll('.cat-tab').forEach((t) => {
       t.classList.toggle('active', t.dataset.category === catId);
     });
     this.updateProductList();
@@ -204,40 +219,43 @@ export class ProductCatalog {
   }
 
   getFilteredProducts() {
-    return this.products.filter(p => {
-      // Category filter
-      if (this.activeCategory !== 'all' && p.category !== this.activeCategory) {
-        return false;
-      }
-      // Search
-      if (this.searchQuery) {
-        const matchName = p.name.toLowerCase().includes(this.searchQuery);
-        const matchTagline = p.tagline.toLowerCase().includes(this.searchQuery);
-        const matchSpecies = p.suitableSpecies && p.suitableSpecies.some(s => s.toLowerCase().includes(this.searchQuery));
-        if (!matchName && !matchTagline && !matchSpecies) return false;
-      }
-      // Price
-      if (p.price > this.maxPrice) {
-        return false;
-      }
-      // In stock
-      if (this.inStockOnly && !p.inStock) {
-        return false;
-      }
-      // Lid mechanism
-      if (this.selectedLidType !== 'all') {
-        if (!p.lidStyle || !p.lidStyle.toLowerCase().includes(this.selectedLidType.toLowerCase())) {
+    return this.products
+      .filter((p) => {
+        // Category filter
+        if (this.activeCategory !== 'all' && p.category !== this.activeCategory) {
           return false;
         }
-      }
-      return true;
-    }).sort((a, b) => {
-      if (this.sortBy === 'price-low') return a.price - b.price;
-      if (this.sortBy === 'price-high') return b.price - a.price;
-      if (this.sortBy === 'rating') return b.rating - a.rating;
-      if (this.sortBy === 'reviews') return b.reviewCount - a.reviewCount;
-      return 0; // featured default
-    });
+        // Search
+        if (this.searchQuery) {
+          const matchName = p.name.toLowerCase().includes(this.searchQuery);
+          const matchTagline = p.tagline.toLowerCase().includes(this.searchQuery);
+          const matchSpecies =
+            p.suitableSpecies && p.suitableSpecies.some((s) => s.toLowerCase().includes(this.searchQuery));
+          if (!matchName && !matchTagline && !matchSpecies) return false;
+        }
+        // Price
+        if (p.price > this.maxPrice) {
+          return false;
+        }
+        // In stock
+        if (this.inStockOnly && !p.inStock) {
+          return false;
+        }
+        // Lid mechanism
+        if (this.selectedLidType !== 'all') {
+          if (!p.lidStyle || !p.lidStyle.toLowerCase().includes(this.selectedLidType.toLowerCase())) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (this.sortBy === 'price-low') return a.price - b.price;
+        if (this.sortBy === 'price-high') return b.price - a.price;
+        if (this.sortBy === 'rating') return b.rating - a.rating;
+        if (this.sortBy === 'reviews') return b.reviewCount - a.reviewCount;
+        return 0; // featured default
+      });
   }
 
   updateProductList() {
@@ -264,7 +282,8 @@ export class ProductCatalog {
         rBtn.addEventListener('click', () => {
           this.activeCategory = 'all';
           this.searchQuery = '';
-          this.maxPrice = 20000;
+          this.maxPrice = Number(this.container.querySelector('#filterPriceRange').max);
+          this.sortBy = 'featured';
           this.selectedLidType = 'all';
           this.inStockOnly = false;
           this.renderLayout();
@@ -275,20 +294,23 @@ export class ProductCatalog {
       return;
     }
 
-    pCont.innerHTML = products.map(product => {
-      const isWishlisted = wishlistState.has(product.id);
-      const isCompared = compareState.has(product.id);
+    pCont.innerHTML = products
+      .map((product) => {
+        const isWishlisted = wishlistState.has(product.id);
+        const isCompared = compareState.has(product.id);
 
-      const discountPct = (product.compareAtPrice && product.compareAtPrice > product.price)
-        ? Math.round(((product.compareAtPrice - product.price) / product.compareAtPrice) * 100)
-        : 0;
-      const stock = typeof product.stock === 'number' ? product.stock : 8;
-      const stockBadge = stock <= 10 
-        ? `<span class="stock-scarcity-pill">🔥 Only ${stock} left</span>`
-        : `<span class="dispatch-speed-pill">⚡ Fast 24-48h Dispatch</span>`;
+        const discountPct =
+          product.compareAtPrice && product.compareAtPrice > product.price
+            ? Math.round(((product.compareAtPrice - product.price) / product.compareAtPrice) * 100)
+            : 0;
+        const stock = product.stockCount;
+        const stockBadge =
+          stock <= 10
+            ? `<span class="stock-scarcity-pill">🔥 Only ${stock} left</span>`
+            : `<span class="dispatch-speed-pill">⚡ Fast 24-48h Dispatch</span>`;
 
-      if (this.viewMode === 'list') {
-        return `
+        if (this.viewMode === 'list') {
+          return `
           <div class="product-list-card" data-id="${product.id}">
             <div class="list-visual-col" data-action="view">
               ${renderProductVisual(product.svgType, product.id, { height: '170px' })}
@@ -322,8 +344,8 @@ export class ProductCatalog {
               </div>
 
               <div class="list-btn-group">
-                <button class="btn btn-primary btn-sm add-cart-btn" data-id="${product.id}">
-                  Add to Cart
+                <button class="btn btn-primary btn-sm add-cart-btn" ${product.inStock ? '' : 'disabled'} data-id="${product.id}">
+                  ${product.inStock ? 'Add to cart' : 'Sold out'}
                 </button>
                 <div class="icon-actions-row">
                   <button class="icon-tool-btn wishlist-btn ${isWishlisted ? 'active' : ''}" data-id="${product.id}" title="Save to Wishlist">
@@ -337,10 +359,10 @@ export class ProductCatalog {
             </div>
           </div>
         `;
-      }
+        }
 
-      // Default Grid Card
-      return `
+        // Default Grid Card
+        return `
         <div class="product-card" data-id="${product.id}">
           <div class="card-top-actions">
             <div class="card-badges-stack">
@@ -393,31 +415,49 @@ export class ProductCatalog {
                 ${product.compareAtPrice ? `<del class="card-compare-price">${formatPrice(product.compareAtPrice)}</del>` : ''}
               </div>
 
-              <button class="btn btn-primary btn-sm add-cart-btn" data-id="${product.id}">
-                Add to Cart
+              <button class="btn btn-primary btn-sm add-cart-btn" ${product.inStock ? '' : 'disabled'} data-id="${product.id}">
+                ${product.inStock ? 'Add to cart' : 'Sold out'}
               </button>
             </div>
           </div>
         </div>
       `;
-    }).join('');
+      })
+      .join('');
 
     // Bind card interactive events
-    pCont.querySelectorAll('.product-card, .product-list-card').forEach(card => {
+    pCont.querySelectorAll('.product-card, .product-list-card').forEach((card) => {
+      const title = card.querySelector('.card-title,.list-title');
+      title.tabIndex = 0;
+      title.setAttribute('role', 'button');
+      title.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          title.click();
+        }
+      };
       card.addEventListener('click', (e) => {
-        if (e.target.closest('.add-cart-btn') || e.target.closest('.icon-tool-btn') || e.target.closest('.list-btn-group')) {
+        if (
+          e.target.closest('.add-cart-btn') ||
+          e.target.closest('.icon-tool-btn') ||
+          e.target.closest('.list-btn-group')
+        ) {
           return;
         }
         const id = card.dataset.id;
-        const product = this.products.find(p => p.id === id) || PRODUCTS.find(p => p.id === id);
+        const product = this.products.find((p) => p.id === id) || PRODUCTS.find((p) => p.id === id);
         if (product) this.onProductSelect(product);
       });
     });
 
     // Interactive 3D tilt effect on mouse movement for grid cards (desktop fine pointer only)
-    pCont.querySelectorAll('.product-card').forEach(card => {
+    pCont.querySelectorAll('.product-card').forEach((card) => {
       card.addEventListener('mousemove', (e) => {
-        if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+        if (
+          window.matchMedia &&
+          window.matchMedia('(pointer: coarse), (prefers-reduced-motion: reduce)').matches
+        )
+          return;
         const rect = card.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
@@ -434,11 +474,11 @@ export class ProductCatalog {
     });
 
     // Add to cart buttons with micro-interaction
-    pCont.querySelectorAll('.add-cart-btn').forEach(btn => {
+    pCont.querySelectorAll('.add-cart-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const id = btn.dataset.id;
-        const product = this.products.find(p => p.id === id) || PRODUCTS.find(p => p.id === id);
+        const product = this.products.find((p) => p.id === id) || PRODUCTS.find((p) => p.id === id);
         if (product) {
           cartState.add({
             id: product.id,
@@ -446,7 +486,7 @@ export class ProductCatalog {
             price: product.price,
             variant: product.lidVariants ? product.lidVariants[0].name : 'Standard',
             quantity: 1,
-            type: product.svgType
+            type: product.svgType,
           });
 
           // Visual micro-feedback
@@ -458,34 +498,40 @@ export class ProductCatalog {
             btn.innerHTML = originalText;
           }, 1200);
 
-          window.dispatchEvent(new CustomEvent('toast:show', {
-            detail: { message: `Added ${product.name} to cart!` }
-          }));
+          window.dispatchEvent(
+            new CustomEvent('toast:show', {
+              detail: { message: `Added ${product.name} to cart!` },
+            }),
+          );
         }
       });
     });
 
     // Wishlist buttons
-    pCont.querySelectorAll('.wishlist-btn').forEach(btn => {
+    pCont.querySelectorAll('.wishlist-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const id = btn.dataset.id;
         const added = wishlistState.toggle(id);
-        window.dispatchEvent(new CustomEvent('toast:show', {
-          detail: { message: added ? 'Added to wishlist ❤️' : 'Removed from wishlist' }
-        }));
+        window.dispatchEvent(
+          new CustomEvent('toast:show', {
+            detail: { message: added ? 'Added to wishlist ❤️' : 'Removed from wishlist' },
+          }),
+        );
       });
     });
 
     // Compare buttons
-    pCont.querySelectorAll('.compare-btn').forEach(btn => {
+    pCont.querySelectorAll('.compare-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const id = btn.dataset.id;
         const added = compareState.toggle(id);
-        window.dispatchEvent(new CustomEvent('toast:show', {
-          detail: { message: added ? 'Added to enclosure comparison' : 'Removed from comparison' }
-        }));
+        window.dispatchEvent(
+          new CustomEvent('toast:show', {
+            detail: { message: added ? 'Added to enclosure comparison' : 'Removed from comparison' },
+          }),
+        );
       });
     });
   }

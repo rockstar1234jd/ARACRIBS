@@ -1,3 +1,4 @@
+const photos=['treehouse-switch-446','treehouse-pro-668','slider-crib-pro-866','cuboid-series-976','xxl-fortress-181212','fossorial-bunker-8410','og-sling-crib-223','hexacrib-panoramic-360','complete-terrestrial-bioactive-bundle'];
 // Aracribs - High-Fidelity Acrylic Enclosure & Product Visual Renderers (SVG / Canvas)
 
 export const renderProductVisual = (type, productId, options = {}) => {
@@ -5,6 +6,8 @@ export const renderProductVisual = (type, productId, options = {}) => {
   const height = options.height || '100%';
   const isDark = options.isDark !== false;
 
+  const n=photos.indexOf(productId);
+  if(n>=0) return '<img loading="lazy" class="crib-photo" alt="Illustrative habitat setup" src="/photos/crib'+n+'.webp" style="max-height:'+height+'">';
   switch (type) {
     case 'arboreal':
       return `

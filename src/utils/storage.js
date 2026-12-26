@@ -1,8 +1,3 @@
-// Aracribs - State Management & Backend API Sync
-const API_BASE = (typeof window !== 'undefined' && window.location)
-  ? (window.location.port === '3001' ? '/api' : `${window.location.protocol}//${window.location.hostname || '127.0.0.1'}:3001/api`)
-  : 'http://127.0.0.1:3001/api';
-
 const STORAGE_KEYS = {
   CART: 'aracribs_cart',
   WISHLIST: 'aracribs_wishlist',
@@ -11,7 +6,7 @@ const STORAGE_KEYS = {
   DISCOUNT: 'aracribs_discount',
   USER: 'aracribs_user',
   TOKEN: 'aracribs_token',
-  ORDERS: 'aracribs_orders'
+  ORDERS: 'aracribs_orders',
 };
 
 export const getStorageItem = (key, fallback) => {
@@ -39,46 +34,64 @@ export const setStorageItem = (key, value) => {
 // ==========================================
 // USER & AUTH STATE
 // ==========================================
+
+// Retire browser-persisted credentials and mock order history from the old client.
+try {
+  for (const key of [STORAGE_KEYS.TOKEN, STORAGE_KEYS.USER, STORAGE_KEYS.ORDERS])
+    localStorage.removeItem(key);
+} catch {
+  /* Storage may be disabled. */
+}
+let profile = null;
+function identify(user) {
+  profile = user;
+  window.dispatchEvent(new CustomEvent('auth:updated', { detail: user }));
+}
 export const userState = {
-  get: () => getStorageItem(STORAGE_KEYS.USER, null),
-  getToken: () => localStorage.getItem(STORAGE_KEYS.TOKEN) || null,
-  set: (user, token) => {
-    setStorageItem(STORAGE_KEYS.USER, user);
-    if (token) localStorage.setItem(STORAGE_KEYS.TOKEN, token);
-    window.dispatchEvent(new CustomEvent('auth:updated', { detail: user }));
+  get: () => profile,
+  isLoggedIn: () => !!profile,
+  isAdmin: () => profile?.role === 'admin',
+  async clear() {
+    await request('/auth/logout', 'POST', {});
+    identify(null);
   },
-  clear: () => {
-    localStorage.removeItem(STORAGE_KEYS.USER);
-    localStorage.removeItem(STORAGE_KEYS.TOKEN);
-    window.dispatchEvent(new CustomEvent('auth:updated', { detail: null }));
+  async saveAddress(address) {
+    identify(await request('/auth/address', 'PUT', address));
   },
-  isLoggedIn: () => {
-    return Boolean(userState.get() && userState.getToken());
-  },
-  isAdmin: () => {
-    const u = userState.get();
-    return Boolean(u && u.role === 'admin');
-  },
-  saveAddress: (address) => {
-    const u = userState.get();
-    if (u) {
-      u.address = address;
-      userState.set(u, userState.getToken());
-    }
-  }
 };
 
-// ==========================================
-// CART STATE (INR Values)
-// ==========================================
 export const cartState = {
   get: () => getStorageItem(STORAGE_KEYS.CART, []),
   set: (cart) => setStorageItem(STORAGE_KEYS.CART, cart),
+  reprice(products) {
+    const cart = cartState.get();
+    let changed = false;
+    for (const line of cart) {
+      const p = products.find((item) => item.id === line.id);
+      if (!p) continue;
+      const variant = p.lidVariants?.find((v) => v.name === line.variant);
+      let price = p.price + (variant?.priceOffset || 0);
+      if (line.variant === 'Complete Bioactive 3-Piece Kit (15% Off)') {
+        const soil = products.find((item) => item.id === 'arachnidirt-original-4qt');
+        const cork = products.find((item) => item.id === 'virgin-cork-bark-round-6in');
+        if (!soil || !cork) continue;
+        price = Math.round((p.price + soil.price + cork.price) * 0.85);
+      }
+      if (price !== line.price) {
+        line.price = price;
+        changed = true;
+      }
+    }
+    if (changed) {
+      cartState.set(cart);
+      window.dispatchEvent(new CustomEvent('cart:updated', { detail: cart }));
+    }
+  },
   add: (item) => {
     const cart = cartState.get();
-    const existingIndex = cart.findIndex(i => i.id === item.id && i.variant === item.variant);
+    const existingIndex = cart.findIndex((i) => i.id === item.id && i.variant === item.variant);
     if (existingIndex > -1) {
-      cart[existingIndex].quantity += (item.quantity || 1);
+      cart[existingIndex].quantity += item.quantity || 1;
     } else {
       cart.push({ ...item, quantity: item.quantity || 1 });
     }
@@ -88,11 +101,11 @@ export const cartState = {
   },
   updateQuantity: (id, variant, delta) => {
     let cart = cartState.get();
-    const item = cart.find(i => i.id === id && i.variant === variant);
+    const item = cart.find((i) => i.id === id && i.variant === variant);
     if (item) {
       item.quantity += delta;
       if (item.quantity <= 0) {
-        cart = cart.filter(i => !(i.id === id && i.variant === variant));
+        cart = cart.filter((i) => !(i.id === id && i.variant === variant));
       }
     }
     cartState.set(cart);
@@ -100,7 +113,7 @@ export const cartState = {
     return cart;
   },
   remove: (id, variant) => {
-    const cart = cartState.get().filter(i => !(i.id === id && i.variant === variant));
+    const cart = cartState.get().filter((i) => !(i.id === id && i.variant === variant));
     cartState.set(cart);
     window.dispatchEvent(new CustomEvent('cart:updated', { detail: cart }));
     return cart;
@@ -113,8 +126,8 @@ export const cartState = {
     return cartState.get().reduce((sum, item) => sum + (item.quantity || 0), 0);
   },
   subtotal: () => {
-    return cartState.get().reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  }
+    return cartState.get().reduce((sum, item) => sum + item.price * item.quantity, 0);
+  },
 };
 
 // ==========================================
@@ -126,7 +139,7 @@ export const wishlistState = {
     let list = wishlistState.get();
     const exists = list.includes(productId);
     if (exists) {
-      list = list.filter(id => id !== productId);
+      list = list.filter((id) => id !== productId);
     } else {
       list.push(productId);
     }
@@ -134,7 +147,7 @@ export const wishlistState = {
     window.dispatchEvent(new CustomEvent('wishlist:updated', { detail: list }));
     return !exists;
   },
-  has: (productId) => wishlistState.get().includes(productId)
+  has: (productId) => wishlistState.get().includes(productId),
 };
 
 export const compareState = {
@@ -143,7 +156,7 @@ export const compareState = {
     let list = compareState.get();
     const exists = list.includes(productId);
     if (exists) {
-      list = list.filter(id => id !== productId);
+      list = list.filter((id) => id !== productId);
     } else {
       if (list.length >= 3) list.shift();
       list.push(productId);
@@ -156,7 +169,7 @@ export const compareState = {
   clear: () => {
     setStorageItem(STORAGE_KEYS.COMPARE, []);
     window.dispatchEvent(new CustomEvent('compare:updated', { detail: [] }));
-  }
+  },
 };
 
 export const discountState = {
@@ -168,7 +181,7 @@ export const discountState = {
   remove: () => {
     setStorageItem(STORAGE_KEYS.DISCOUNT, null);
     window.dispatchEvent(new CustomEvent('discount:updated', { detail: null }));
-  }
+  },
 };
 
 export const themeState = {
@@ -177,230 +190,66 @@ export const themeState = {
     setStorageItem(STORAGE_KEYS.THEME, theme);
     document.documentElement.setAttribute('data-theme', theme);
     window.dispatchEvent(new CustomEvent('theme:updated', { detail: theme }));
-  }
+  },
 };
 
 // Fixed to Indian Rupees (INR)
 export const currencyState = {
   get: () => 'INR',
-  set: () => {}
+  set: () => {},
 };
 
 // ==========================================
-// BACKEND API CLIENT (With Offline Fallback)
-// ==========================================
-export const api = {
-  async register(name, email, phone, password, role = 'customer') {
-    try {
-      const res = await fetch(`${API_BASE}/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, phone, password, role })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Registration failed');
-      userState.set(data.user, data.token);
-      return data;
-    } catch (e) {
-      // Local fallback simulation if server is offline
-      const mockUser = {
-        id: `usr_${Date.now()}`,
-        name,
-        email,
-        phone,
-        role
-      };
-      userState.set(mockUser, 'mock_token_' + Date.now());
-      return { user: mockUser, token: 'mock_token' };
-    }
-  },
 
-  async login(email, password) {
-    let networkFailed = false;
-    try {
-      const res = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Invalid email or password');
-      }
-      userState.set(data.user, data.token);
-      return data;
-    } catch (e) {
-      if (e.message && (e.message.includes('fetch') || e.name === 'TypeError')) {
-        networkFailed = true;
-      } else {
-        // Real auth rejection from backend
-        throw e;
-      }
-    }
-
-    if (networkFailed) {
-      // Local check fallback only when server is offline
-      if (email.toLowerCase() === 'admin@aracribs.com' && password === 'admin123') {
-        const adminUser = { id: 'usr_admin', name: 'Store Admin', email, role: 'admin' };
-        userState.set(adminUser, 'mock_admin_token');
-        return { user: adminUser, token: 'mock_admin_token' };
-      } else if (email.toLowerCase() === 'aditya@example.com' && password === 'user123') {
-        const customerUser = {
-          id: 'usr_aditya',
-          name: 'Aditya Sharma',
-          email: 'aditya@example.com',
-          phone: '+91 9811223344',
-          role: 'customer',
-          address: { street: '42 Lotus Enclave, MG Road', city: 'Bengaluru', state: 'Karnataka', pincode: '560001' }
-        };
-        userState.set(customerUser, 'mock_user_token');
-        return { user: customerUser, token: 'mock_user_token' };
-      }
-      throw new Error('Invalid email or password');
-    }
-  },
-
-  async createOrder(orderData) {
-    const token = userState.getToken();
-    try {
-      const res = await fetch(`${API_BASE}/orders`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify(orderData)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Order creation failed');
-      return data.order;
-    } catch (e) {
-      // Offline fallback
-      const orderNumber = `AC-${Math.floor(100000 + Math.random() * 900000)}`;
-      const fallbackOrder = {
-        orderNumber,
-        createdAt: new Date().toISOString(),
-        orderStatus: 'Confirmed',
-        trackingNumber: `EXP-IN-${Math.floor(10000000 + Math.random() * 90000000)}`,
-        ...orderData
-      };
-      const orders = getStorageItem(STORAGE_KEYS.ORDERS, []);
-      orders.unshift(fallbackOrder);
-      setStorageItem(STORAGE_KEYS.ORDERS, orders);
-      return fallbackOrder;
-    }
-  },
-
-  async getOrders() {
-    const token = userState.getToken();
-    try {
-      const res = await fetch(`${API_BASE}/orders`, {
-        headers: {
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        }
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {}
-    return getStorageItem(STORAGE_KEYS.ORDERS, []);
-  },
-
-  async updateOrderStatus(orderNumber, status, trackingNumber) {
-    const token = userState.getToken();
-    try {
-      const res = await fetch(`${API_BASE}/orders/${orderNumber}/status`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({ status, trackingNumber })
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {}
-    return null;
-  },
-
-  async getAnalytics() {
-    const token = userState.getToken();
-    try {
-      const res = await fetch(`${API_BASE}/admin/analytics`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {}
-    return null;
-  },
-
-  async createProduct(productData) {
-    const token = userState.getToken();
-    try {
-      const res = await fetch(`${API_BASE}/products`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(productData)
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {}
-    return null;
-  },
-
-  async getProducts(category = null) {
-    try {
-      const url = category && category !== 'all' ? `${API_BASE}/products?category=${category}` : `${API_BASE}/products`;
-      const res = await fetch(url);
-      if (res.ok) return await res.json();
-    } catch (e) {}
-    return null;
-  },
-
-  async updateProduct(id, updates) {
-    const token = userState.getToken();
-    try {
-      const res = await fetch(`${API_BASE}/products/${id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify(updates)
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {}
-    return null;
-  },
-
-  async getMe() {
-    const token = userState.getToken();
-    if (!token) return null;
-    try {
-      const res = await fetch(`${API_BASE}/auth/me`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const user = await res.json();
-        userState.set(user, token);
-        return user;
-      }
-    } catch (e) {}
-    return userState.get();
-  },
-
-  async deleteProduct(productId) {
-    const token = userState.getToken();
-    try {
-      const res = await fetch(`${API_BASE}/products/${productId}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {}
-    return null;
+async function request(path, method = 'GET', data) {
+  let response;
+  try {
+    response = await fetch('/api' + path, {
+      method,
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(15000),
+      headers: data ? { 'Content-Type': 'application/json' } : {},
+      body: JSON.stringify(data),
+    });
+  } catch {
+    throw new Error('Could not reach the store. Please check your connection and retry.');
   }
+  const result = await response.json().catch(() => {
+    throw new Error('Store temporarily unavailable.');
+  });
+  if (!response.ok) {
+    if (response.status === 401 && path !== '/auth/login') identify(null);
+    throw new Error(result.error || 'Please try again.');
+  }
+  return result;
+}
+async function sign(path, body) {
+  const result = await request(path, 'POST', body);
+  identify(result.user);
+  return result;
+}
+export const api = {
+  async restore() {
+    identify(await request('/auth/me'));
+  },
+  register: (name, email, phone, password) => sign('/auth/register', { name, email, phone, password }),
+  login: (email, password) => sign('/auth/login', { email, password }),
+  getOrders: () => request('/orders'),
+  createOrder: async (body) => (await request('/orders', 'POST', body)).order,
+  getProducts: () => request('/products'),
+  getAnalytics: () => request('/admin/analytics'),
+  updateOrderStatus: (number, status, trackingNumber) =>
+    request('/orders/' + encodeURIComponent(number) + '/status', 'PATCH', { status, trackingNumber }),
+  updateProduct: (id, body) => request('/products/' + id, 'PUT', body),
+  createProduct: (body) => request('/products', 'POST', body),
+  deleteProduct: (id) => request('/products/' + id, 'DELETE', {}),
+  subscribe: (email) => request('/newsletter', 'POST', { email }),
 };
+export const notifyError = (err) =>
+  window.dispatchEvent(new CustomEvent('toast:show', { detail: { message: err.message } }));
+export const escapeHTML = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');

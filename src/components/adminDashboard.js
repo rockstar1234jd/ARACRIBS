@@ -1,3 +1,4 @@
+import { notifyError, escapeHTML } from '../utils/storage.js';
 // Aracribs - Interactive Admin Management Dashboard
 import { api, userState } from '../utils/storage.js';
 import { formatPrice } from '../utils/currency.js';
@@ -20,6 +21,13 @@ export class AdminDashboard {
     this.editingTrackingOrder = null;
 
     this.bindEvents();
+    window.addEventListener('auth:updated', () => {
+      if (userState.isAdmin()) return;
+      this.orders = [];
+      this.analytics = null;
+      this.modalEl.replaceChildren();
+      this.modalEl.classList.add('hidden');
+    });
   }
 
   createModalDOM() {
@@ -32,13 +40,15 @@ export class AdminDashboard {
 
   async open() {
     if (!userState.isAdmin()) {
-      window.dispatchEvent(new CustomEvent('toast:show', {
-        detail: { message: 'Access denied: Admin credentials required. Login as admin@aracribs.com' }
-      }));
+      window.dispatchEvent(
+        new CustomEvent('toast:show', {
+          detail: { message: 'Access denied: Admin credentials required.' },
+        }),
+      );
       return;
     }
 
-    await this.fetchData();
+    if (!(await this.fetchData())) return;
     this.render();
     this.modalEl.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
@@ -49,7 +59,7 @@ export class AdminDashboard {
     document.body.style.overflow = '';
     if (window.location.hash === '#admin') {
       try {
-        history.pushState("", document.title, window.location.pathname + window.location.search);
+        history.pushState('', document.title, window.location.pathname + window.location.search);
       } catch (e) {}
     }
   }
@@ -59,17 +69,23 @@ export class AdminDashboard {
       this.orders = await api.getOrders();
       this.analytics = await api.getAnalytics();
       const liveProds = await api.getProducts();
-      if (liveProds && Array.isArray(liveProds) && liveProds.length > 0) {
+      if (liveProds && Array.isArray(liveProds)) {
         this.products = liveProds;
       }
+      return true;
     } catch (e) {
-      console.warn('Backend sync error:', e);
+      this.orders = [];
+      this.products = [];
+      notifyError(e);
+      return false;
     }
   }
 
   render() {
-    const totalRev = this.orders.reduce((sum, o) => sum + (o.totals?.total || 0), 0);
-    const totalStock = this.products.reduce((sum, p) => sum + (p.stockCount || 10), 0);
+    const totalRev = this.orders
+      .filter((o) => o.orderStatus !== 'Cancelled')
+      .reduce((sum, o) => sum + o.totals.total, 0);
+    const totalStock = this.products.reduce((sum, p) => sum + (p.stockCount ?? 0), 0);
 
     this.modalEl.innerHTML = `
       <div class="modal-dialog admin-modal-dialog">
@@ -78,26 +94,26 @@ export class AdminDashboard {
         <!-- Admin Top Navigation Bar -->
         <div class="admin-header-bar">
           <div class="admin-title-col">
-            <span class="admin-badge-pill">👑 ADMINISTRATOR CONTROL PANEL</span>
-            <h2>Aracribs Management Console</h2>
+            <span class="admin-badge-pill">STORE ADMIN</span>
+            <h2>Aracribs</h2>
             <div class="db-status-row">
               <span class="status-pulse-dot"></span>
-              <span>Database Status: <strong>Connected (Persistent Embedded JSON Engine)</strong></span>
+              <span><strong>Synced with store</strong></span>
             </div>
           </div>
 
           <div class="admin-nav-tabs">
             <button class="admin-nav-tab ${this.activeSection === 'orders' ? 'active' : ''}" data-section="orders">
-              📦 Orders (${this.orders.length})
+              Orders (${this.orders.length})
             </button>
             <button class="admin-nav-tab ${this.activeSection === 'products' ? 'active' : ''}" data-section="products">
-              🕷️ Products (${this.products.length})
+              Products (${this.products.length})
             </button>
             <button class="admin-nav-tab ${this.activeSection === 'analytics' ? 'active' : ''}" data-section="analytics">
-              📊 Sales Analytics
+              Analytics
             </button>
             <button class="btn btn-outline btn-sm admin-exit-btn" id="adminExitToStoreBtn">
-              ← Back to Store
+              Back to store
             </button>
           </div>
         </div>
@@ -105,24 +121,24 @@ export class AdminDashboard {
         <!-- Quick Stats Overview -->
         <div class="admin-stats-ribbon">
           <div class="admin-stat-card">
-            <span class="stat-lbl">TOTAL SALES REVENUE</span>
+            <span class="stat-lbl">ORDER VALUE</span>
             <strong class="stat-val text-accent">${formatPrice(totalRev)}</strong>
-            <small>All completed orders</small>
+            <small>Excludes cancellations</small>
           </div>
           <div class="admin-stat-card">
-            <span class="stat-lbl">TOTAL ORDERS RECORDED</span>
+            <span class="stat-lbl">TOTAL ORDERS</span>
             <strong class="stat-val">${this.orders.length}</strong>
-            <small>Live courier tracking</small>
+            <small>All statuses</small>
           </div>
           <div class="admin-stat-card">
-            <span class="stat-lbl">HABITATS IN STOCK</span>
+            <span class="stat-lbl">IN STOCK</span>
             <strong class="stat-val">${totalStock} Units</strong>
             <small>Across ${this.products.length} models</small>
           </div>
           <div class="admin-stat-card">
-            <span class="stat-lbl">CURRENCY ARCHITECTURE</span>
+            <span class="stat-lbl">CURRENCY</span>
             <strong class="stat-val">INR (₹)</strong>
-            <small>UPI, Cards, Netbanking, COD</small>
+            <small>Cash on delivery</small>
           </div>
         </div>
 
@@ -139,8 +155,11 @@ export class AdminDashboard {
   }
 
   getFilteredOrders() {
-    return this.orders.filter(o => {
-      if (this.orderFilter !== 'all' && (o.orderStatus || 'Confirmed').toLowerCase() !== this.orderFilter.toLowerCase()) {
+    return this.orders.filter((o) => {
+      if (
+        this.orderFilter !== 'all' &&
+        (o.orderStatus || 'Confirmed').toLowerCase() !== this.orderFilter.toLowerCase()
+      ) {
         return false;
       }
       if (this.orderSearch) {
@@ -168,7 +187,7 @@ export class AdminDashboard {
           </div>
 
           <div class="admin-filter-bar">
-            <input type="text" id="adminOrderSearchInput" class="admin-search-input" placeholder="Search by Order #, Name, City, or AWB..." value="${this.orderSearch}" />
+            <input type="text" id="adminOrderSearchInput" class="admin-search-input" placeholder="Search by Order #, Name, City, or AWB..." value="${escapeHTML(this.orderSearch)}" />
             <select id="adminOrderStatusFilter" class="custom-select admin-status-filter">
               <option value="all" ${this.orderFilter === 'all' ? 'selected' : ''}>All Statuses (${this.orders.length})</option>
               <option value="Confirmed" ${this.orderFilter === 'Confirmed' ? 'selected' : ''}>Confirmed</option>
@@ -179,11 +198,14 @@ export class AdminDashboard {
           </div>
         </div>
 
-        ${filtered.length === 0 ? `
+        ${
+          filtered.length === 0
+            ? `
           <div class="admin-empty-card">
             <p>No orders match the current filter criteria.</p>
           </div>
-        ` : `
+        `
+            : `
           <div class="admin-table-wrap">
             <table class="admin-data-table">
               <thead>
@@ -198,7 +220,9 @@ export class AdminDashboard {
                 </tr>
               </thead>
               <tbody>
-                ${filtered.map(order => `
+                ${filtered
+                  .map(
+                    (order) => `
                   <tr data-order="${order.orderNumber}">
                     <td>
                       <strong class="order-id-tag">${order.orderNumber}</strong><br>
@@ -207,21 +231,21 @@ export class AdminDashboard {
                     <td>
                       <strong>${order.customerName || 'Guest'}</strong><br>
                       <small class="text-muted">📱 ${order.phone || 'N/A'}</small><br>
-                      <small class="text-muted">${order.shippingAddress || 'Address on file'}</small>
+                      <small class="text-muted">${order.shippingAddress || 'Address on file'}<br>${order.shippingMethod}</small>
                     </td>
                     <td>
                       <ul class="order-items-mini-list">
-                        ${(order.items || []).map(i => `<li>${i.quantity}x ${i.name}</li>`).join('')}
+                        ${(order.items || []).map((i) => `<li>${i.quantity}x ${i.name} <small>${i.variant}</small></li>`).join('')}
                       </ul>
                     </td>
                     <td>
-                      <span class="payment-method-chip">${order.paymentMethod || 'UPI'}</span>
+                      <span class="payment-method-chip">${order.paymentMethod || 'Cash on delivery'}</span>
                     </td>
                     <td>
                       <strong class="order-total-accent">${formatPrice(order.totals?.total || 0)}</strong>
                     </td>
                     <td>
-                      <select class="order-status-select" data-order="${order.orderNumber}">
+                      <select aria-label="Order status" class="order-status-select" data-order="${order.orderNumber}">
                         <option value="Confirmed" ${order.orderStatus === 'Confirmed' ? 'selected' : ''}>Confirmed</option>
                         <option value="Processing" ${order.orderStatus === 'Processing' ? 'selected' : ''}>Processing</option>
                         <option value="Shipped" ${order.orderStatus === 'Shipped' ? 'selected' : ''}>Shipped</option>
@@ -238,11 +262,14 @@ export class AdminDashboard {
                       </button>
                     </td>
                   </tr>
-                `).join('')}
+                `,
+                  )
+                  .join('')}
               </tbody>
             </table>
           </div>
-        `}
+        `
+        }
       </div>
     `;
   }
@@ -326,21 +353,23 @@ export class AdminDashboard {
               </tr>
             </thead>
             <tbody>
-              ${this.products.map(p => `
+              ${this.products
+                .map(
+                  (p) => `
                 <tr data-prod-id="${p.id}">
                   <td>
                     <strong>${p.name}</strong><br>
-                    <small class="text-muted">${p.dimensions ? (p.dimensions.inches || p.dimensions) : 'Standard'}</small>
+                    <small class="text-muted">${p.dimensions ? p.dimensions.inches || p.dimensions : 'Standard'}</small>
                   </td>
                   <td><span class="cat-pill-small">${p.category}</span></td>
                   <td>
                     <div class="admin-inline-edit-group">
                       <span class="rupee-prefix">₹</span>
-                      <input type="number" class="admin-inline-input prod-price-input" data-id="${p.id}" value="${p.price}" />
+                      <input type="number" aria-label="Price" class="admin-inline-input prod-price-input" data-id="${p.id}" value="${p.price}" />
                     </div>
                   </td>
                   <td>
-                    <input type="number" class="admin-inline-input prod-stock-input" data-id="${p.id}" value="${p.stockCount || 10}" />
+                    <input type="number" aria-label="Stock" class="admin-inline-input prod-stock-input" data-id="${p.id}" value="${p.stockCount ?? 0}" />
                   </td>
                   <td>
                     <span class="status-indicator ${p.inStock !== false ? 'active' : 'inactive'}">
@@ -358,7 +387,9 @@ export class AdminDashboard {
                     </div>
                   </td>
                 </tr>
-              `).join('')}
+              `,
+                )
+                .join('')}
             </tbody>
           </table>
         </div>
@@ -367,24 +398,29 @@ export class AdminDashboard {
   }
 
   renderAnalyticsSection(totalRev) {
-    const avgOrder = this.orders.length ? Math.round(totalRev / this.orders.length) : 0;
-    const codOrders = this.orders.filter(o => (o.paymentMethod || '').toLowerCase().includes('cash')).length;
-    const upiOrders = this.orders.filter(o => (o.paymentMethod || '').toLowerCase().includes('upi')).length;
-    const cardOrders = this.orders.filter(o => (o.paymentMethod || '').toLowerCase().includes('card')).length;
+    const count = this.orders.filter(o=>o.orderStatus!=='Cancelled').length;
+    const avgOrder = count ? Math.round(totalRev / count) : 0;
+    const codOrders = this.orders.filter((o) =>
+      (o.paymentMethod || '').toLowerCase().includes('cash'),
+    ).length;
+    const upiOrders = this.orders.filter((o) => (o.paymentMethod || '').toLowerCase().includes('upi')).length;
+    const cardOrders = this.orders.filter((o) =>
+      (o.paymentMethod || '').toLowerCase().includes('card'),
+    ).length;
 
     return `
       <div class="admin-section-wrap">
         <div class="admin-section-header">
           <h3>E-Commerce Performance Insights</h3>
-          <p>Financial breakdown of completed invertebrate habitats and botanical supply orders across India.</p>
+          <p>Order value excludes cancelled orders. Order value includes unpaid cash-on-delivery orders.</p>
         </div>
 
         <div class="analytics-metrics-grid">
           <div class="metric-card">
             <span class="metric-icon">💰</span>
-            <h4>Total Revenue</h4>
+            <h4>Order value</h4>
             <div class="metric-number text-accent">${formatPrice(totalRev)}</div>
-            <p>100% processed in Indian Rupees (INR)</p>
+            <p>Includes orders awaiting delivery</p>
           </div>
 
           <div class="metric-card">
@@ -404,10 +440,10 @@ export class AdminDashboard {
 
         <div class="backup-export-card">
           <div>
-            <h4>Database Maintenance & JSON Export</h4>
-            <p>Download a complete snapshot of your users, product catalog, and orders database.</p>
+            <h4>Export store data</h4>
+            <p>Download the current catalog and order list.</p>
           </div>
-          <button class="btn btn-outline btn-sm" id="exportDbBtn">💾 Download Database JSON Backup</button>
+          <button class="btn btn-outline btn-sm" id="exportDbBtn">Download JSON</button>
         </div>
       </div>
     `;
@@ -433,7 +469,7 @@ export class AdminDashboard {
     if (exitBtn) exitBtn.addEventListener('click', () => this.close());
 
     // Tab switches
-    this.modalEl.querySelectorAll('.admin-nav-tab').forEach(tab => {
+    this.modalEl.querySelectorAll('.admin-nav-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         this.activeSection = tab.dataset.section;
         this.render();
@@ -464,79 +500,105 @@ export class AdminDashboard {
     }
 
     // Order status dropdown change
-    this.modalEl.querySelectorAll('.order-status-select').forEach(select => {
+    this.modalEl.querySelectorAll('.order-status-select').forEach((select) => {
       select.addEventListener('change', async (e) => {
-        const orderNum = select.dataset.order;
-        const newStatus = e.target.value;
-        await api.updateOrderStatus(orderNum, newStatus);
-        const ord = this.orders.find(o => o.orderNumber === orderNum);
-        if (ord) ord.orderStatus = newStatus;
-        window.dispatchEvent(new CustomEvent('toast:show', {
-          detail: { message: `Order ${orderNum} status updated to: ${newStatus}` }
-        }));
+        try {
+          const orderNum = select.dataset.order;
+          const newStatus = e.target.value;
+          await api.updateOrderStatus(orderNum, newStatus);
+          const ord = this.orders.find((o) => o.orderNumber === orderNum);
+          if (ord) ord.orderStatus = newStatus;
+          window.dispatchEvent(new Event('catalog:refresh'));
+          await this.fetchData();
+          this.render();
+          window.dispatchEvent(
+            new CustomEvent('toast:show', {
+              detail: { message: `Order ${orderNum} status updated to: ${newStatus}` },
+            }),
+          );
+        } catch (err) {
+          notifyError(err);
+          await this.fetchData();
+          this.render();
+        }
       });
     });
 
     // Assign Tracking button
-    this.modalEl.querySelectorAll('.update-tracking-btn').forEach(btn => {
+    this.modalEl.querySelectorAll('.update-tracking-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const orderNum = btn.dataset.order;
-        const currentAwb = this.orders.find(o => o.orderNumber === orderNum)?.trackingNumber || '';
-        const couriers = ['DELHIVERY', 'BLUEDART', 'DTDC', 'SPEEDPOST'];
-        const chosenCourier = couriers[Math.floor(Math.random() * couriers.length)];
-        const defaultAwb = currentAwb || `${chosenCourier}-${Math.floor(10000000 + Math.random() * 90000000)}`;
-        
-        const trackingNum = prompt(`Enter Indian courier tracking AWB for order ${orderNum}:`, defaultAwb);
-        if (trackingNum) {
-          await api.updateOrderStatus(orderNum, 'Shipped', trackingNum.trim());
+        try {
+          const orderNum = btn.dataset.order;
+          const currentAwb = this.orders.find((o) => o.orderNumber === orderNum)?.trackingNumber || '';
+          const defaultAwb = currentAwb;
+          const trackingNum = prompt(`Enter Indian courier tracking AWB for order ${orderNum}:`, defaultAwb);
+          if (trackingNum) {
+            await api.updateOrderStatus(orderNum, 'Shipped', trackingNum.trim());
+            await this.fetchData();
+            this.render();
+            window.dispatchEvent(
+              new CustomEvent('toast:show', {
+                detail: { message: `Assigned tracking ${trackingNum} to ${orderNum}!` },
+              }),
+            );
+          }
+        } catch (err) {
+          notifyError(err);
           await this.fetchData();
           this.render();
-          window.dispatchEvent(new CustomEvent('toast:show', {
-            detail: { message: `Assigned tracking ${trackingNum} to ${orderNum}!` }
-          }));
         }
       });
     });
 
     // Inline Save Product Price & Stock
-    this.modalEl.querySelectorAll('.save-prod-btn').forEach(btn => {
+    this.modalEl.querySelectorAll('.save-prod-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const id = btn.dataset.id;
-        const row = this.modalEl.querySelector(`tr[data-prod-id="${id}"]`);
-        if (!row) return;
+        try {
+          const id = btn.dataset.id;
+          const row = this.modalEl.querySelector(`tr[data-prod-id="${id}"]`);
+          if (!row) return;
 
-        const priceInput = row.querySelector('.prod-price-input');
-        const stockInput = row.querySelector('.prod-stock-input');
-        const newPrice = parseFloat(priceInput.value);
-        const newStock = parseInt(stockInput.value, 10);
+          const priceInput = row.querySelector('.prod-price-input');
+          const stockInput = row.querySelector('.prod-stock-input');
+          const newPrice = parseFloat(priceInput.value);
+          const newStock = parseInt(stockInput.value, 10);
 
-        if (isNaN(newPrice) || newPrice <= 0) {
-          alert('Please enter a valid price in ₹');
-          return;
+          if (isNaN(newPrice) || newPrice <= 0) {
+            alert('Please enter a valid price in ₹');
+            return;
+          }
+
+          btn.disabled = true;
+          btn.textContent = 'Saving...';
+
+          await api.updateProduct(id, {
+            price: newPrice,
+            stockCount: newStock,
+            inStock: newStock > 0,
+          });
+
+          const localProd = this.products.find((p) => p.id === id);
+          if (localProd) {
+            localProd.price = newPrice;
+            localProd.stockCount = newStock;
+            localProd.inStock = newStock > 0;
+          }
+
+          window.dispatchEvent(new CustomEvent('catalog:refresh'));
+          window.dispatchEvent(
+            new CustomEvent('toast:show', {
+              detail: {
+                message: `Updated ${localProd?.name || 'Product'}: ₹${newPrice} • ${newStock} in stock`,
+              },
+            }),
+          );
+
+          this.render();
+        } catch (err) {
+          notifyError(err);
+          await this.fetchData();
+          this.render();
         }
-
-        btn.disabled = true;
-        btn.textContent = 'Saving...';
-
-        await api.updateProduct(id, {
-          price: newPrice,
-          stockCount: newStock,
-          inStock: newStock > 0
-        });
-
-        const localProd = this.products.find(p => p.id === id);
-        if (localProd) {
-          localProd.price = newPrice;
-          localProd.stockCount = newStock;
-          localProd.inStock = newStock > 0;
-        }
-
-        window.dispatchEvent(new CustomEvent('catalog:refresh'));
-        window.dispatchEvent(new CustomEvent('toast:show', {
-          detail: { message: `Updated ${localProd?.name || 'Product'}: ₹${newPrice} • ${newStock} in stock` }
-        }));
-
-        this.render();
       });
     });
 
@@ -561,43 +623,59 @@ export class AdminDashboard {
     const npForm = document.getElementById('newProductForm');
     if (npForm) {
       npForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const newProduct = {
-          name: document.getElementById('npName').value.trim(),
-          category: document.getElementById('npCategory').value,
-          price: parseFloat(document.getElementById('npPrice').value),
-          stockCount: parseInt(document.getElementById('npStock').value, 10),
-          tagline: document.getElementById('npTagline').value.trim(),
-          dimensions: {
-            inches: document.getElementById('npDimensions').value.trim() || '8" x 6" x 6"',
-            cm: '20 x 15 x 15 cm'
-          },
-          lidStyle: document.getElementById('npLidStyle').value.trim() || 'Magnetic Slider'
-        };
+        try {
+          e.preventDefault();
+          const newProduct = {
+            name: document.getElementById('npName').value.trim(),
+            category: document.getElementById('npCategory').value,
+            price: parseFloat(document.getElementById('npPrice').value),
+            stockCount: parseInt(document.getElementById('npStock').value, 10),
+            tagline: document.getElementById('npTagline').value.trim(),
+            dimensions: {
+              inches: document.getElementById('npDimensions').value.trim() || '8" x 6" x 6"',
+              cm: '20 x 15 x 15 cm',
+            },
+            lidStyle: document.getElementById('npLidStyle').value.trim() || 'Magnetic Slider',
+          };
 
-        await api.createProduct(newProduct);
-        this.products.unshift(newProduct);
-        window.dispatchEvent(new CustomEvent('catalog:refresh'));
-        this.render();
+          const created = await api.createProduct(newProduct);
+          this.products.unshift(created);
+          window.dispatchEvent(new CustomEvent('catalog:refresh'));
+          this.render();
 
-        window.dispatchEvent(new CustomEvent('toast:show', {
-          detail: { message: `Created new product: ${newProduct.name}!` }
-        }));
+          window.dispatchEvent(
+            new CustomEvent('toast:show', {
+              detail: { message: `Created new product: ${newProduct.name}!` },
+            }),
+          );
+        } catch (err) {
+          notifyError(err);
+          await this.fetchData();
+          this.render();
+        }
       });
     }
 
     // Delete Product
-    this.modalEl.querySelectorAll('.delete-prod-btn').forEach(btn => {
+    this.modalEl.querySelectorAll('.delete-prod-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const id = btn.dataset.id;
-        if (confirm(`Are you sure you want to delete this product?`)) {
-          await api.deleteProduct(id);
-          this.products = this.products.filter(p => p.id !== id);
-          window.dispatchEvent(new CustomEvent('catalog:refresh'));
+        try {
+          const id = btn.dataset.id;
+          if (confirm(`Are you sure you want to delete this product?`)) {
+            await api.deleteProduct(id);
+            this.products = this.products.filter((p) => p.id !== id);
+            window.dispatchEvent(new CustomEvent('catalog:refresh'));
+            this.render();
+            window.dispatchEvent(
+              new CustomEvent('toast:show', {
+                detail: { message: 'Product deleted from inventory' },
+              }),
+            );
+          }
+        } catch (err) {
+          notifyError(err);
+          await this.fetchData();
           this.render();
-          window.dispatchEvent(new CustomEvent('toast:show', {
-            detail: { message: 'Product deleted from inventory' }
-          }));
         }
       });
     });
@@ -610,7 +688,7 @@ export class AdminDashboard {
           exportDate: new Date().toISOString(),
           currency: 'INR',
           orders: this.orders,
-          products: this.products
+          products: this.products,
         };
         const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);

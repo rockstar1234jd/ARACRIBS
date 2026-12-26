@@ -83,27 +83,7 @@ export class ProductModal {
               ${p.badge ? `<span class="badge-ribbon modal-badge">${p.badge}</span>` : ''}
             </div>
 
-            <div class="modal-gallery-thumbs">
-              <div class="thumb-pill active">Main Habitat</div>
-              <div class="thumb-pill">Laser Vents (1.8mm)</div>
-              <div class="thumb-pill">N52 Magnetic Lock</div>
-            </div>
-
-            <!-- Trust badges strip -->
-            <div class="modal-trust-strip">
-              <div class="trust-item">
-                <span class="trust-icon">💎</span>
-                <span>Museum-Grade 100% Cast Acrylic</span>
-              </div>
-              <div class="trust-item">
-                <span class="trust-icon">🧲</span>
-                <span>N52 Flush Neodymium Magnets</span>
-              </div>
-              <div class="trust-item">
-                <span class="trust-icon">🛡️</span>
-                <span>Zero-Warp Solvent Welded Seams</span>
-              </div>
-            </div>
+            <small>Illustrative setup. Check the product details for included items.</small>
           </div>
 
           <!-- Product Details & Configuration Column -->
@@ -249,7 +229,7 @@ export class ProductModal {
                 <button class="qty-btn" id="qtyPlusBtn" aria-label="Increase quantity">+</button>
               </div>
 
-              <button class="btn btn-primary modal-add-btn" id="modalAddToCartBtn">
+              <button class="btn btn-primary modal-add-btn" id="modalAddToCartBtn" ${p.inStock?"":"disabled"}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
                 <span>Add To Cart • <span id="modalBtnPrice">${formatPrice(totalPrice)}</span></span>
               </button>
@@ -373,7 +353,7 @@ export class ProductModal {
             name: addon.name,
             price: addon.price,
             variant: 'Add-on with ' + p.name,
-            quantity: 1,
+            quantity: this.quantity,
             type: 'accessories'
           });
         });

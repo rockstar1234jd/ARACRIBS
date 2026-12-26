@@ -233,7 +233,12 @@ export class CribQuiz {
 
   renderResultStep() {
     const { productId, reason } = this.calculateRecommendation();
-    const product = PRODUCTS.find(p => p.id === productId) || PRODUCTS[0];
+    const product = PRODUCTS.find(p => p.id === productId);
+    if(!product?.inStock){
+      this.container.innerHTML='<p>This match is currently unavailable. <a href="#catalog">Browse the collection →</a></p><button class="btn btn-outline">Retake quiz</button>';
+      this.container.querySelector('button').onclick=()=>{this.currentStep=1;this.render();};
+      return;
+    }
     const substrate = PRODUCTS.find(p => p.id === 'arachnidirt-original-4qt');
     const cork = PRODUCTS.find(p => p.id === 'virgin-cork-bark-round-6in');
 
@@ -295,7 +300,7 @@ export class CribQuiz {
                 <span>Value: <del>${formatPrice(bundleTotal)}</del></span>
                 <strong class="bundle-deal-price">${formatPrice(discountedBundle)}</strong>
               </div>
-              <button class="btn btn-accent btn-block" id="quizAddBundleBtn">
+              <button class="btn btn-accent btn-block" id="quizAddBundleBtn" ${substrate?.inStock && cork?.inStock ? "" : "disabled"}>
                 ⚡ Add Complete 3-Piece Kit to Cart (Save 15%)
               </button>
             </div>

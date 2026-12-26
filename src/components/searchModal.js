@@ -1,3 +1,4 @@
+import { escapeHTML } from "../utils/storage.js";
 // Aracribs - Instant Predictive Search Modal
 import { PRODUCTS } from '../data/products.js';
 import { CARE_GUIDES } from '../data/guides.js';
@@ -30,7 +31,7 @@ export class SearchModal {
   async open() {
     try {
       const live = await api.getProducts();
-      if (live && Array.isArray(live) && live.length > 0) {
+      if (live && Array.isArray(live)) {
         this.products = live;
       }
     } catch (e) {}
@@ -146,7 +147,7 @@ export class SearchModal {
     if (matchedProducts.length === 0 && matchedGuides.length === 0) {
       resultsArea.innerHTML = `
         <div class="search-no-results">
-          <p>No results found for "<strong>${query}</strong>".</p>
+          <p>No results found for "<strong>${escapeHTML(query)}</strong>".</p>
           <small>Try checking the spelling or searching by habitat style like "Arboreal" or "Terrestrial".</small>
         </div>
       `;

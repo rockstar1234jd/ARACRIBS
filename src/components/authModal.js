@@ -1,3 +1,4 @@
+import { notifyError } from '../utils/storage.js';
 // Aracribs - Interactive User Auth & Account Profile Modal
 import { userState, api } from '../utils/storage.js';
 import { formatPrice } from '../utils/currency.js';
@@ -29,6 +30,7 @@ export class AuthModal {
   }
 
   async open(preferredTab = null, options = {}) {
+    this.customerOrders = [];
     this.adminOnly = Boolean(options.adminOnly);
     this.autoOpenAdminOnSuccess = Boolean(options.autoOpenAdminOnSuccess);
     this.selectedInvoiceOrder = null;
@@ -50,6 +52,7 @@ export class AuthModal {
       try {
         this.customerOrders = await api.getOrders();
       } catch (e) {
+        notifyError(e);
         this.customerOrders = [];
       }
     }
@@ -65,8 +68,11 @@ export class AuthModal {
     // If closing from admin route without logging in, clean the hash
     if (this.adminOnly && !userState.isAdmin() && window.location.hash === '#admin') {
       try {
-        history.pushState("", document.title, window.location.pathname + window.location.search);
-      } catch (e) {}
+        history.pushState('', document.title, window.location.pathname + window.location.search);
+      } catch (e) {
+        this.customerOrders = [];
+        notifyError(e);
+      }
     }
   }
 
@@ -79,13 +85,17 @@ export class AuthModal {
 
         <div class="auth-modal-content">
           <div class="auth-brand-badge ${this.adminOnly ? 'admin-badge-highlight' : ''}">
-            ${this.adminOnly ? `
+            ${
+              this.adminOnly
+                ? `
               <span>👑</span>
               <span>RESTRICTED ADMIN MANAGEMENT ACCESS</span>
-            ` : `
+            `
+                : `
               <span class="auth-spider-icon">🕷️</span>
               <span>ARACRIBS ACCOUNT PORTAL</span>
-            `}
+            `
+            }
           </div>
 
           ${user ? this.renderProfileView(user) : this.renderAuthForms()}
@@ -98,24 +108,34 @@ export class AuthModal {
 
   renderAuthForms() {
     return `
-      ${!this.adminOnly ? `
+      ${
+        !this.adminOnly
+          ? `
         <div class="auth-tabs-row">
           <button class="auth-tab ${this.activeTab === 'login' ? 'active' : ''}" data-tab="login">Sign In</button>
           <button class="auth-tab ${this.activeTab === 'register' ? 'active' : ''}" data-tab="register">Create Account</button>
         </div>
-      ` : ''}
+      `
+          : ''
+      }
 
-      ${this.activeTab === 'login' ? `
+      ${
+        this.activeTab === 'login'
+          ? `
         <!-- Sign In Form -->
         <form id="loginForm" class="auth-form">
           <div class="auth-form-header">
-            ${this.adminOnly ? `
+            ${
+              this.adminOnly
+                ? `
               <h3>Administrator Sign In</h3>
               <p>Enter store administrator credentials to access inventory control, courier dispatches, and sales analytics.</p>
-            ` : `
+            `
+                : `
               <h3>Welcome Back, Keeper</h3>
               <p>Sign in to track orders, manage your bioactive crib collection, and view VIP discounts.</p>
-            `}
+            `
+            }
           </div>
 
           <div class="form-group">
@@ -134,20 +154,9 @@ export class AuthModal {
             ${this.adminOnly ? 'Authenticate & Enter Admin Console →' : 'Sign In to My Account'}
           </button>
 
-          <!-- 1-Click Instant Demo Credentials -->
-          <div class="demo-logins-box">
-            <span class="demo-box-label">⚡ 1-Click Instant Test Fill:</span>
-            <div class="demo-btn-group">
-              <button type="button" class="btn btn-outline btn-xs demo-fill-btn" id="demoCustomerBtn">
-                👤 Demo Customer (Aditya)
-              </button>
-              <button type="button" class="btn btn-outline btn-xs demo-fill-btn admin-demo-btn" id="demoAdminBtn" style="border-color: #ffb300; color: #ffb300;">
-                👑 Store Admin
-              </button>
-            </div>
-          </div>
-        </form>
-      ` : `
+          </form>
+      `
+          : `
         <!-- Register Form -->
         <form id="registerForm" class="auth-form">
           <div class="auth-form-header">
@@ -173,24 +182,19 @@ export class AuthModal {
           <div class="form-row two-col">
             <div class="form-group">
               <label>Password</label>
-              <input type="password" id="regPassword" required placeholder="At least 6 chars" />
+              <input type="password" id="regPassword" required placeholder="At least 8 characters" minlength="8" />
             </div>
-            <div class="form-group">
-              <label>Role</label>
-              <select id="regRole" class="auth-role-select">
-                <option value="customer">Customer / Keeper</option>
-                <option value="admin">Store Admin</option>
-              </select>
-            </div>
+
           </div>
 
           <div id="regErrorMsg" class="auth-error-chip hidden"></div>
 
           <button type="submit" class="btn btn-primary btn-block auth-submit-btn" id="regSubmitBtn">
-            Create Account & Claim ₹300 Welcome Credit
+            Create Account
           </button>
         </form>
-      `}
+      `
+      }
     `;
   }
 
@@ -232,7 +236,9 @@ export class AuthModal {
           </div>
         </div>
 
-        ${isAdmin ? `
+        ${
+          isAdmin
+            ? `
           <div class="admin-quick-action-card">
             <div class="admin-card-info">
               <h4>Store Management Portal</h4>
@@ -242,13 +248,15 @@ export class AuthModal {
               Open Admin Dashboard →
             </button>
           </div>
-        ` : ''}
+        `
+            : ''
+        }
 
         <div class="profile-actions-grid">
           <button class="profile-menu-item" id="viewMyOrdersBtn">
             <span class="menu-icon">📦</span>
             <div class="menu-text">
-              <strong>Order History & Live Tracking</strong>
+              <strong>Order history</strong>
               <small>${this.customerOrders.length} order(s) placed</small>
             </div>
             <span class="menu-arrow">→</span>
@@ -289,21 +297,25 @@ export class AuthModal {
           <button class="btn btn-outline btn-xs back-subview-btn" id="backToProfileBtn">
             ← Back to Profile
           </button>
-          <h4>📦 Order History & Live Tracking</h4>
+          <h4>📦 Order history</h4>
         </div>
 
-        ${this.customerOrders.length === 0 ? `
+        ${
+          this.customerOrders.length === 0
+            ? `
           <div class="empty-orders-card">
             <div class="empty-icon">📦</div>
             <p>No orders placed yet.</p>
             <small>When you order habitats or bioactive supplies, live tracking will appear here.</small>
             <button class="btn btn-primary btn-sm mt-3" id="ordersShopNowBtn">Browse Habitats</button>
           </div>
-        ` : `
+        `
+            : `
           <div class="customer-orders-scroll">
-            ${this.customerOrders.map(order => {
-              const statusClass = (order.orderStatus || 'Confirmed').toLowerCase();
-              return `
+            ${this.customerOrders
+              .map((order) => {
+                const statusClass = (order.orderStatus || 'Confirmed').toLowerCase();
+                return `
                 <div class="cust-order-card" data-order="${order.orderNumber}">
                   <div class="cust-order-top">
                     <div class="cust-order-id-col">
@@ -314,12 +326,16 @@ export class AuthModal {
                   </div>
 
                   <div class="cust-order-items">
-                    ${(order.items || []).map(item => `
+                    ${(order.items || [])
+                      .map(
+                        (item) => `
                       <div class="cust-order-item-row">
                         <span class="item-name-qty"><strong>${item.quantity}x</strong> ${item.name}</span>
                         <span class="item-price-val">${formatPrice(item.price * item.quantity)}</span>
                       </div>
-                    `).join('')}
+                    `,
+                      )
+                      .join('')}
                   </div>
 
                   <div class="cust-order-tracking-strip">
@@ -327,18 +343,22 @@ export class AuthModal {
                       <span class="tracking-lbl">Courier AWB:</span>
                       <strong class="tracking-code">${order.trackingNumber || 'Pending Courier Assignment'}</strong>
                     </div>
-                    ${order.trackingNumber ? `
+                    ${
+                      order.trackingNumber
+                        ? `
                       <button class="btn btn-outline btn-xs copy-awb-btn" data-awb="${order.trackingNumber}">
                         📋 Copy AWB
                       </button>
-                    ` : ''}
+                    `
+                        : ''
+                    }
                   </div>
 
                   <div class="cust-order-bottom">
                     <div class="order-total-group">
-                      <span>Total Paid:</span>
+                      <span>Order total:</span>
                       <strong class="text-accent">${formatPrice(order.totals?.total || 0)}</strong>
-                      <small>(${order.paymentMethod || 'UPI'})</small>
+                      <small>(${order.paymentMethod || 'Cash on delivery'})</small>
                     </div>
                     <button class="btn btn-outline btn-xs view-invoice-btn" data-order="${order.orderNumber}">
                       View Receipt →
@@ -346,9 +366,11 @@ export class AuthModal {
                   </div>
                 </div>
               `;
-            }).join('')}
+              })
+              .join('')}
           </div>
-        `}
+        `
+        }
       </div>
     `;
   }
@@ -401,25 +423,25 @@ export class AuthModal {
           <button class="btn btn-outline btn-xs back-subview-btn" id="backToOrdersBtn">
             ← Back to Orders
           </button>
-          <h4>Tax Invoice & Receipt</h4>
+          <h4>Order Summary & Receipt</h4>
         </div>
 
         <div class="invoice-sheet-box">
           <div class="invoice-header-row">
             <div>
               <div class="invoice-brand-logo">ARACRIBS INDIA</div>
-              <small class="text-muted">Precision Acrylic Habitats Pvt. Ltd.</small><br>
-              <small class="text-muted">GSTIN: 29AABCU9603R1ZM • SAC: 39269099</small>
+              <small class="text-muted">Precision Acrylic Habitats</small><br>
+
             </div>
             <div class="invoice-meta-right">
-              <strong>TAX INVOICE</strong>
+              <strong>ORDER SUMMARY</strong>
               <div>#INV-${o.orderNumber}</div>
               <small>${new Date(o.createdAt).toLocaleDateString('en-IN')}</small>
             </div>
           </div>
 
           <div class="invoice-billed-to">
-            <strong>Billed & Dispatched To:</strong>
+            <strong>Delivery address</strong>
             <div>${o.customerName || 'Customer'}</div>
             <small class="text-muted">${o.shippingAddress || 'India'}</small>
             ${o.phone ? `<small class="text-muted"><br>Phone: ${o.phone}</small>` : ''}
@@ -435,14 +457,18 @@ export class AuthModal {
               </tr>
             </thead>
             <tbody>
-              ${(o.items || []).map(item => `
+              ${(o.items || [])
+                .map(
+                  (item) => `
                 <tr>
                   <td>${item.name} <small class="text-muted">(${item.variant || 'Standard'})</small></td>
                   <td style="text-align:center;">${item.quantity}</td>
                   <td style="text-align:right;">${formatPrice(item.price)}</td>
                   <td style="text-align:right;">${formatPrice(item.price * item.quantity)}</td>
                 </tr>
-              `).join('')}
+              `,
+                )
+                .join('')}
             </tbody>
           </table>
 
@@ -450,17 +476,17 @@ export class AuthModal {
             <div class="inv-line"><span>Subtotal:</span><span>${formatPrice(o.totals?.subtotal || 0)}</span></div>
             ${o.totals?.discountAmount > 0 ? `<div class="inv-line text-accent"><span>Discount:</span><span>-${formatPrice(o.totals.discountAmount)}</span></div>` : ''}
             <div class="inv-line"><span>Delivery / Courier:</span><span>${o.totals?.shippingCost === 0 ? 'FREE' : formatPrice(o.totals?.shippingCost || 0)}</span></div>
-            <div class="inv-line"><span>GST (5% SGST+CGST):</span><span>${formatPrice(o.totals?.tax || 0)}</span></div>
-            <div class="inv-line grand-total"><strong>Grand Total Paid:</strong><strong class="text-accent">${formatPrice(o.totals?.total || 0)}</strong></div>
+            <div class="inv-line"><span>Tax (5%):</span><span>${formatPrice(o.totals?.tax || 0)}</span></div>
+            <div class="inv-line"><span>COD handling</span><span>₹99</span></div><div class="inv-line grand-total"><strong>Order total:</strong><strong class="text-accent">${formatPrice(o.totals?.total || 0)}</strong></div>
           </div>
 
           <div class="invoice-tracking-card">
             <span>Live Courier AWB: <strong>${o.trackingNumber || 'Pending'}</strong></span>
-            <small>Dispatch Status: ${o.orderStatus || 'Confirmed'} • Payment: ${o.paymentMethod || 'UPI'}</small>
+            <small>Dispatch Status: ${o.orderStatus || 'Confirmed'} • Payment: ${o.paymentMethod || 'Cash on delivery'}</small>
           </div>
 
           <div class="invoice-actions-row">
-            <button class="btn btn-outline btn-sm" id="printSubInvoiceBtn">🖨️ Print Invoice</button>
+            <button class="btn btn-outline btn-sm" id="printSubInvoiceBtn">🖨️ Print summary</button>
           </div>
         </div>
       </div>
@@ -484,38 +510,12 @@ export class AuthModal {
     if (closeBtn) closeBtn.addEventListener('click', () => this.close());
 
     // Switch tabs
-    this.modalEl.querySelectorAll('.auth-tab').forEach(tab => {
+    this.modalEl.querySelectorAll('.auth-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         this.activeTab = tab.dataset.tab;
         this.render();
       });
     });
-
-    // Demo fill customer button
-    const demoCustBtn = document.getElementById('demoCustomerBtn');
-    if (demoCustBtn) {
-      demoCustBtn.addEventListener('click', () => {
-        const emailInput = document.getElementById('loginEmail');
-        const passInput = document.getElementById('loginPassword');
-        if (emailInput && passInput) {
-          emailInput.value = 'aditya@example.com';
-          passInput.value = 'user123';
-        }
-      });
-    }
-
-    // Demo fill admin button
-    const demoAdmBtn = document.getElementById('demoAdminBtn');
-    if (demoAdmBtn) {
-      demoAdmBtn.addEventListener('click', () => {
-        const emailInput = document.getElementById('loginEmail');
-        const passInput = document.getElementById('loginPassword');
-        if (emailInput && passInput) {
-          emailInput.value = 'admin@aracribs.com';
-          passInput.value = 'admin123';
-        }
-      });
-    }
 
     // Submit Login
     const loginForm = document.getElementById('loginForm');
@@ -530,11 +530,19 @@ export class AuthModal {
         try {
           if (submitBtn) submitBtn.textContent = 'Verifying credentials...';
           const res = await api.login(email, password);
-          window.dispatchEvent(new CustomEvent('toast:show', {
-            detail: { message: `Welcome back, ${res.user.name}!` }
-          }));
+          window.dispatchEvent(
+            new CustomEvent('toast:show', {
+              detail: { message: `Welcome back, ${res.user.name}!` },
+            }),
+          );
 
-          if (res.user.role === 'admin' && (this.adminOnly || this.autoOpenAdminOnSuccess || window.location.hash === '#admin' || window.location.pathname.includes('/admin'))) {
+          if (
+            res.user.role === 'admin' &&
+            (this.adminOnly ||
+              this.autoOpenAdminOnSuccess ||
+              window.location.hash === '#admin' ||
+              window.location.pathname.includes('/admin'))
+          ) {
             this.close();
             this.onAdminOpen();
             return;
@@ -542,7 +550,10 @@ export class AuthModal {
 
           try {
             this.customerOrders = await api.getOrders();
-          } catch (e) {}
+          } catch (e) {
+            this.customerOrders = [];
+            notifyError(e);
+          }
 
           this.render();
         } catch (err) {
@@ -564,16 +575,18 @@ export class AuthModal {
         const email = document.getElementById('regEmail').value.trim();
         const phone = document.getElementById('regPhone').value.trim();
         const password = document.getElementById('regPassword').value;
-        const role = document.getElementById('regRole').value;
+
         const errChip = document.getElementById('regErrorMsg');
         const submitBtn = document.getElementById('regSubmitBtn');
 
         try {
           if (submitBtn) submitBtn.textContent = 'Creating Account...';
-          const res = await api.register(name, email, phone, password, role);
-          window.dispatchEvent(new CustomEvent('toast:show', {
-            detail: { message: `Account created! Welcome, ${res.user.name}!` }
-          }));
+          const res = await api.register(name, email, phone, password);
+          window.dispatchEvent(
+            new CustomEvent('toast:show', {
+              detail: { message: `Account created! Welcome, ${res.user.name}!` },
+            }),
+          );
           this.render();
         } catch (err) {
           if (errChip) {
@@ -600,7 +613,10 @@ export class AuthModal {
       viewOrdersBtn.addEventListener('click', async () => {
         try {
           this.customerOrders = await api.getOrders();
-        } catch (e) {}
+        } catch (e) {
+          this.customerOrders = [];
+          notifyError(e);
+        }
         this.profileView = 'orders';
         this.render();
       });
@@ -653,10 +669,10 @@ export class AuthModal {
     }
 
     // View Invoice button inside order card
-    this.modalEl.querySelectorAll('.view-invoice-btn').forEach(btn => {
+    this.modalEl.querySelectorAll('.view-invoice-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const orderNum = btn.dataset.order;
-        const ord = this.customerOrders.find(o => o.orderNumber === orderNum);
+        const ord = this.customerOrders.find((o) => o.orderNumber === orderNum);
         if (ord) {
           this.selectedInvoiceOrder = ord;
           this.profileView = 'invoice';
@@ -666,14 +682,16 @@ export class AuthModal {
     });
 
     // Copy AWB
-    this.modalEl.querySelectorAll('.copy-awb-btn').forEach(btn => {
+    this.modalEl.querySelectorAll('.copy-awb-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const awb = btn.dataset.awb;
         if (navigator.clipboard) {
           navigator.clipboard.writeText(awb);
-          window.dispatchEvent(new CustomEvent('toast:show', {
-            detail: { message: `Copied courier tracking: ${awb}` }
-          }));
+          window.dispatchEvent(
+            new CustomEvent('toast:show', {
+              detail: { message: `Copied courier tracking: ${awb}` },
+            }),
+          );
         }
       });
     });
@@ -689,17 +707,23 @@ export class AuthModal {
     // Save Address Form
     const saveAddrForm = document.getElementById('saveAddressForm');
     if (saveAddrForm) {
-      saveAddrForm.addEventListener('submit', (e) => {
+      saveAddrForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const street = document.getElementById('addrStreet').value.trim();
         const city = document.getElementById('addrCity').value.trim();
         const state = document.getElementById('addrState').value.trim();
         const pincode = document.getElementById('addrPin').value.trim();
 
-        userState.saveAddress({ street, city, state, pincode });
-        window.dispatchEvent(new CustomEvent('toast:show', {
-          detail: { message: 'Default delivery address saved!' }
-        }));
+        try {
+          await userState.saveAddress({ street, city, state, pincode });
+        } catch (err) {
+          return notifyError(err);
+        }
+        window.dispatchEvent(
+          new CustomEvent('toast:show', {
+            detail: { message: 'Default delivery address saved!' },
+          }),
+        );
         this.profileView = 'main';
         this.render();
       });
@@ -708,13 +732,20 @@ export class AuthModal {
     // Logout
     const logoutBtn = document.getElementById('logoutBtn');
     if (logoutBtn) {
-      logoutBtn.addEventListener('click', () => {
-        userState.clear();
+      logoutBtn.addEventListener('click', async () => {
+        try {
+          await userState.clear();
+        } catch (err) {
+          return notifyError(err);
+        }
+        this.activeTab = 'login';
         this.customerOrders = [];
         this.profileView = 'main';
-        window.dispatchEvent(new CustomEvent('toast:show', {
-          detail: { message: 'Successfully signed out' }
-        }));
+        window.dispatchEvent(
+          new CustomEvent('toast:show', {
+            detail: { message: 'Successfully signed out' },
+          }),
+        );
         this.render();
       });
     }
