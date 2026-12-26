@@ -60,7 +60,10 @@ after(async () => {
 });
 
 test('customer profile, saved address, staff permissions and logout', async () => {
-  await call('health');
+  assert.deepEqual((await call('health')).json, {
+    status: 'ONLINE',
+    database: process.env.DATABASE_URL ? 'PostgreSQL' : 'SQLite',
+  });
   const { json: u } = await call('auth/me', 'GET', undefined, customer);
   assert.equal(u.role, 'customer');
   assert.equal(u.hash, undefined);

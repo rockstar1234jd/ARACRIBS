@@ -27,3 +27,4 @@ dist-ssr
 .env.*
 *.sqlite*
 server/data/db.json
+.vercel

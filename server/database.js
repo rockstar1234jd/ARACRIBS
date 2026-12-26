@@ -41,7 +41,11 @@ async function atomic(fn) {
 async function connect() {
   if (hosted) {
     const { Pool } = await import('pg');
-    pool ??= new Pool({ connectionString: url, max: 3, connectionTimeoutMillis: 8000 });
+    if (!pool) {
+      pool = new Pool({ connectionString: url, max: 3, connectionTimeoutMillis: 8000, idleTimeoutMillis: 5000 });
+      // Idle connections can close when Neon suspends compute. The pool evicts the client.
+      pool.on('error', (error) => console.warn('Idle PostgreSQL connection closed', error.code));
+    }
   } else {
     if (process.env.VERCEL) throw new Error('Configure DATABASE_URL for durable storage');
     const { DatabaseSync } = await import('node:sqlite');

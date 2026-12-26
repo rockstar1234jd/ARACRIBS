@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { randomBytes, createHash, randomUUID } from 'node:crypto';
-import { transaction, catalog, save } from './database.js';
+import { transaction, catalog, save, hosted } from './database.js';
 import { check, field, phone, email, address, product, placeOrder, changeStatus } from './shop.js';
 
 const app = express();
@@ -66,8 +66,9 @@ const limited = (limit) =>
     message: { error: 'Too many requests. Please try later.' },
   });
 app.get('/api/health', async (req, res) => {
-  await transaction((q) => q('SELECT 1'));
-  res.json({ status: 'ONLINE' });
+  const [row] = await transaction((q) => q('SELECT id FROM ac_catalog WHERE id=1'));
+  check(row, 'Store unavailable.', 503);
+  res.json({ status: 'ONLINE', database: hosted ? 'PostgreSQL' : 'SQLite' });
 });
 app.use(['/api/auth/register', '/api/auth/login'], limited(20));
 app.post(['/api/auth/register', '/api/auth/login'], async (req, res) => {
