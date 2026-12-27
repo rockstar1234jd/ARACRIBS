@@ -84,19 +84,7 @@ export class AuthModal {
         <button class="modal-close-btn" id="authCloseBtn" aria-label="Close modal">&times;</button>
 
         <div class="auth-modal-content">
-          <div class="auth-brand-badge ${this.adminOnly ? 'admin-badge-highlight' : ''}">
-            ${
-              this.adminOnly
-                ? `
-              <span>👑</span>
-              <span>RESTRICTED ADMIN MANAGEMENT ACCESS</span>
-            `
-                : `
-              <span class="auth-spider-icon">🕷️</span>
-              <span>ARACRIBS ACCOUNT PORTAL</span>
-            `
-            }
-          </div>
+          <div class="brand-full" role="img" aria-label="Aracribs"></div>
 
           ${user ? this.renderProfileView(user) : this.renderAuthForms()}
         </div>
@@ -358,7 +346,7 @@ export class AuthModal {
                     <div class="order-total-group">
                       <span>Order total:</span>
                       <strong class="text-accent">${formatPrice(order.totals?.total || 0)}</strong>
-                      <small>(${order.paymentMethod || 'Cash on delivery'})</small>
+                      <small>(${order.paymentStatus === 'PAID' ? 'Paid' : order.paymentStatus === 'CANCELLED' ? 'Cancelled' : 'Cash on delivery'})</small>
                     </div>
                     <button class="btn btn-outline btn-xs view-invoice-btn" data-order="${order.orderNumber}">
                       View Receipt →
@@ -481,8 +469,8 @@ export class AuthModal {
           </div>
 
           <div class="invoice-tracking-card">
-            <span>Live Courier AWB: <strong>${o.trackingNumber || 'Pending'}</strong></span>
-            <small>Dispatch Status: ${o.orderStatus || 'Confirmed'} • Payment: ${o.paymentMethod || 'Cash on delivery'}</small>
+            <span>Courier AWB: <strong>${o.trackingNumber || 'Pending'}</strong></span>
+            <small>Dispatch Status: ${o.orderStatus || 'Confirmed'} • Payment: ${o.paymentStatus === 'PAID' ? 'Paid' : o.paymentStatus === 'CANCELLED' ? 'Cancelled' : 'Cash on delivery'}</small>
           </div>
 
           <div class="invoice-actions-row">

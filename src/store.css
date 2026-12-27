@@ -11,7 +11,7 @@
   font-display: swap;
 }
 :root {
-  --lime: #c3f569;
+  --gold: #efc48e;
   --font-heading: Manrope, sans-serif;
   --font-body: Manrope, sans-serif;
   --gutter: clamp(24px, 6.1vw, 124px);
@@ -23,9 +23,9 @@
   --bg-surface-hover: #252c25;
   --text-secondary: #bbc0b9;
   --text-muted: #a0a69e;
-  --accent-primary: var(--lime);
-  --accent-primary-hover: #d4ff8e;
-  --accent-primary-glow: #bded6815;
+  --accent-primary: var(--gold);
+  --accent-primary-hover: #ffdfb4;
+  --accent-primary-glow: #e6b68020;
 }
 html,
 body {
@@ -77,7 +77,7 @@ button:disabled {
 }
 .dispatch {
   height: 34px;
-  background: var(--lime);
+  background: var(--gold);
   justify-content: center;
   color: #11180c;
   font-weight: 650;
@@ -105,14 +105,66 @@ button:disabled {
   gap: 24px;
 }
 .mark {
-  letter-spacing: -1.2px;
-  font-weight: 800;
-  font-size: 24px;
   gap: 8px;
+  flex-shrink: 0;
+  mix-blend-mode: screen;
 }
-.mark img {
-  width: 39px;
-  height: 39px;
+.emblem,
+.wordmark,
+.brand-full {
+  display: block;
+  background: black url('/aracribs.webp') no-repeat;
+}
+.emblem,
+.wordmark {
+  background-image: url('/aracribs-header.webp');
+}
+.emblem {
+  width: 70px;
+  aspect-ratio: 1030/680;
+  background-size: 121.75% auto;
+  background-position: 50% 25%;
+}
+.wordmark {
+  width: 144px;
+  aspect-ratio: 1140/185;
+  background-size: 110% auto;
+  background-position: 50% 77.4%;
+}
+.brand-full {
+  width: 165px;
+  aspect-ratio: 1150/880;
+  background-size: 109% auto;
+  background-position: 50% 38%;
+  mix-blend-mode: screen;
+  margin-bottom: 22px;
+}
+.auth-modal-content .brand-full {
+  margin: 0 auto 20px;
+  width: 112px;
+}
+[data-theme='light'] .brand-full {
+  mix-blend-mode: normal;
+  border-radius: 10px;
+}
+@media (max-width: 1100px) {
+  .emblem {
+    width: 55px;
+  }
+  .wordmark {
+    width: 116px;
+  }
+}
+@media (max-width: 700px) {
+  .emblem {
+    width: clamp(40px, 13vw, 59px);
+  }
+  .wordmark {
+    width: clamp(84px, 27vw, 120px);
+  }
+  .mast .mast-row {
+    gap: 4px;
+  }
 }
 .mast button,
 .wild button {
@@ -144,7 +196,7 @@ button:disabled {
 .mast a:hover,
 .mast summary:hover,
 .mast details[open] summary {
-  color: var(--lime);
+  color: var(--gold);
 }
 .mast details {
   position: relative;
@@ -195,7 +247,7 @@ button:disabled {
 }
 .mast small {
   border-radius: 100%;
-  background: var(--lime);
+  background: var(--gold);
   display: grid;
   place-items: center;
   color: #0d1109;
@@ -256,7 +308,7 @@ button:disabled {
   gap: 12px;
 }
 .overline {
-  color: var(--lime);
+  color: var(--gold);
 }
 .overline i {
   height: 2px;
@@ -276,7 +328,7 @@ button:disabled {
     italic 400 1.14em/0.94 Instrument,
     serif;
   letter-spacing: -0.037em;
-  color: var(--lime);
+  color: var(--gold);
 }
 .wild-copy p {
   color: #d7dbd3;
@@ -300,7 +352,7 @@ button:disabled {
   transition: 0.25s;
 }
 .wild-links a:first-child {
-  background: var(--lime);
+  background: var(--gold);
   color: #0d1308;
 }
 .wild-links a + a,
@@ -346,7 +398,7 @@ button:disabled {
   width: 33.333%;
   height: 100%;
   display: block;
-  background: var(--lime);
+  background: var(--gold);
   transition: transform 0.4s;
 }
 .species {
@@ -354,7 +406,7 @@ button:disabled {
   text-shadow: 0 1px 6px #000;
 }
 .species svg {
-  color: var(--lime);
+  color: var(--gold);
   width: 26px;
   height: 26px;
 }
@@ -638,9 +690,7 @@ button:disabled {
     font-size: 20px;
     gap: 5px;
   }
-  .mark img {
-    width: 32px;
-  }
+
   .utilities {
     gap: 0;
   }

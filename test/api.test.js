@@ -116,6 +116,16 @@ test('guest checkout stays separate from customer with same email, concurrent or
   assert.equal((await call('admin/analytics', 'GET', undefined, admin)).json.totalOrders, 2);
   assert.equal((await call('products/' + p.id)).json.inStock, false);
   await call('products/' + p.id, 'PUT', { price: 500, stockCount: 3 }, admin);
+  await call('products/' + p.id, 'DELETE', {}, admin, 409);
+  const active = (await call('orders', 'GET', undefined, admin)).json.find((o) => o.items[0].id === p.id);
+  const route = 'orders/' + active.orderNumber + '/status';
+  await call(route, 'PATCH', { status: 'Processing', collected: true }, admin, 409);
+  await call(route, 'PATCH', { status: 'Shipped', trackingNumber: 'REAL123' }, admin);
+  await call(route, 'PATCH', { status: 'Confirmed' }, admin, 409);
+  const paid = await call(route, 'PATCH', { status: 'Delivered', collected: true }, admin);
+  assert.equal(paid.json.order.paymentStatus, 'PAID');
+  assert.equal(paid.json.order.trackingNumber, 'REAL123');
+  await call('products/' + p.id, 'PUT', { expectedStock: 1, stockCount: 6 }, admin, 409);
   await call('products/' + p.id, 'DELETE', {}, admin);
   await call('products/' + p.id, 'GET', undefined, '', 404);
 });
@@ -127,4 +137,16 @@ test('quiz bundle reserves all components, newsletter is idempotent', async () =
   assert.equal((await call('products/arachnidirt-original-4qt')).json.stockCount, 87);
   assert.equal((await call('products/virgin-cork-bark-round-6in')).json.stockCount, 36);
   for (let i = 0; i < 2; i++) await call('newsletter', 'POST', { email: buyer.email });
+});
+
+test('administrator password change retires old sessions and requires current password', async () => {
+  const password = randomUUID();
+  const body = { currentPassword: buyer.password, password };
+  await call('admin/password', 'PUT', body, customer, 403);
+  await call('admin/password', 'PUT', { ...body, currentPassword: 'invalid' }, admin, 400);
+  await call('admin/password', 'PUT', body, admin);
+  await call('admin/analytics', 'GET', undefined, admin, 403);
+  const email = 'ops@example.test';
+  await call('auth/login', 'POST', { email, password: buyer.password }, '', 401);
+  assert.equal((await call('auth/login', 'POST', { email, password })).json.user.role, 'admin');
 });

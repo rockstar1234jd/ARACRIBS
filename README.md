@@ -19,7 +19,7 @@ Without a database URL, the app creates a local SQLite file in `server/data/stor
 
 1. Register an account through the storefront. Confirm it is an account you control.
 2. From a trusted terminal connected to the same database, run `npm run promote -- you@example.com`, replacing the email with that account's address. This ends its active sessions. There is no default administrator password.
-3. Sign in again at `/admin`. The admin can manage stock and prices, add and delete products, update fulfillment, enter courier tracking numbers and export a snapshot of orders and products.
+3. Sign in again at `/admin`. The admin can manage stock and prices, add and delete products, update fulfillment, enter courier tracking numbers and export a snapshot of orders and products. The Account tab allows staff to change passwords and revokes all sessions for that account.
 
 ## Vercel
 
@@ -31,7 +31,7 @@ Without a database URL, the app creates a local SQLite file in `server/data/stor
 ## Release notes and limitations
 
 - This is a fresh database schema. The repository's historical JSON, sample credentials and browser-only simulated transactions are excluded. No existing production accounts, orders or inventory have been migrated. If a separate live database exists, back it up and reconcile it before switching traffic. Retire any old credentials or secrets that were committed to Git, including those still in history. Review existing staff access.
-- The active payment method is cash on delivery. The store records a COD order with payment due. Collected cash must be reconciled separately. No card, bank or UPI transactions are processed. Online checkout needs a merchant account, a provider integration and verified payment events.
+- The active payment method is cash on delivery. The store records a COD order with payment due. After delivery, staff can confirm collection in the order detail screen. Reconcile courier statements manually. No card, bank or UPI transactions are processed. Online checkout needs a merchant account, a provider integration and verified payment events.
 - The inherited 5% tax calculation, ₹99 COD fee, ₹199 standard delivery below ₹2,500 and ₹299 express upgrade are in `src/utils/pricing.js`. Review these business settings and the coupon list before launch. The order summary is not a tax invoice.
 - Courier updates are entered manually. Newsletter signup stores addresses only. The help widget uses predefined answers. Email delivery, SMS, password recovery and email verification are not integrated.
 - Animal and enclosure images are generated illustrations. Confirm dimensions, shipping promises, reviews and product copy with the store owner before publishing. Replace the illustrative images with verified product photography as it becomes available.

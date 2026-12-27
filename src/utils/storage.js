@@ -219,7 +219,7 @@ async function request(path, method = 'GET', data) {
   });
   if (!response.ok) {
     if (response.status === 401 && path !== '/auth/login') identify(null);
-    throw new Error(result.error || 'Please try again.');
+    throw Object.assign(new Error(result.error || 'Please try again.'), { status: response.status });
   }
   return result;
 }
@@ -238,8 +238,16 @@ export const api = {
   createOrder: async (body) => (await request('/orders', 'POST', body)).order,
   getProducts: () => request('/products'),
   getAnalytics: () => request('/admin/analytics'),
-  updateOrderStatus: (number, status, trackingNumber) =>
-    request('/orders/' + encodeURIComponent(number) + '/status', 'PATCH', { status, trackingNumber }),
+  changePassword: async (data) => {
+    await request('/admin/password', 'PUT', data);
+    identify(null);
+  },
+  updateOrderStatus: (number, status, trackingNumber, options = {}) =>
+    request('/orders/' + encodeURIComponent(number) + '/status', 'PATCH', {
+      status,
+      trackingNumber,
+      ...options,
+    }),
   updateProduct: (id, body) => request('/products/' + id, 'PUT', body),
   createProduct: (body) => request('/products', 'POST', body),
   deleteProduct: (id) => request('/products/' + id, 'DELETE', {}),

@@ -18,7 +18,6 @@ import { WishlistDrawer } from './components/wishlistDrawer.js';
 import { SearchModal } from './components/searchModal.js';
 import { GuidesModal } from './components/guidesModal.js';
 import { AuthModal } from './components/authModal.js';
-import { AdminDashboard } from './components/adminDashboard.js';
 
 class AracribsApp {
   constructor() {
@@ -154,7 +153,7 @@ class AracribsApp {
       <footer class="site-footer">
         <div class="footer-container">
           <div class="footer-col brand-col">
-            <div class="footer-logo">ARACRIBS</div>
+            <a href="/" class="brand-full" aria-label="Aracribs home"></a>
             <p class="footer-about">
               Pioneering high-clarity cast acrylic invertebrate enclosures, engineered cross-ventilation, and bioactive substrates. Designed and tested with leading keepers around the globe.
             </p>
@@ -254,7 +253,6 @@ class AracribsApp {
       <div id="searchModalContainer" class="modal-backdrop hidden"></div>
       <div id="guidesModalContainer" class="modal-backdrop hidden"></div>
       <div id="authModalContainer" class="modal-backdrop hidden"></div>
-      <div id="adminDashboardContainer" class="modal-backdrop hidden"></div>
     `;
   }
 
@@ -289,9 +287,9 @@ class AracribsApp {
     });
 
     // 7. Auth Modal & Admin Dashboard
-    this.adminDashboard = new AdminDashboard();
+
     this.authModal = new AuthModal(
-      () => this.adminDashboard.open(),
+      () => location.assign('/admin'),
       () => this.wishlistDrawer.open(),
     );
 
@@ -299,35 +297,13 @@ class AracribsApp {
     this.updateCounters();
     this.updateAuthUI();
 
-    // Separate Link Admin Routing (Accessed via #admin, /admin, admin.html)
-    api
-      .restore()
-      .catch(() => {})
-      .finally(() => this.initAdminRouting());
-  }
-
-  initAdminRouting() {
-    const handleAdminRoute = () => {
-      const isRouteAdmin =
-        window.location.hash === '#admin' ||
-        window.location.pathname.replace(/\/$/, '') === '/admin' ||
-        window.location.pathname.endsWith('/admin.html') ||
-        new URLSearchParams(window.location.search).get('panel') === 'admin';
-
-      if (isRouteAdmin) {
-        if (userState.isAdmin()) {
-          this.adminDashboard.open();
-        } else {
-          this.authModal.open('login', { adminOnly: true, autoOpenAdminOnSuccess: true });
-        }
-      }
+    api.restore().catch(() => {});
+    const adminRoute = () => {
+      if (location.hash === '#admin' || new URLSearchParams(location.search).get('panel') === 'admin')
+        location.replace('/admin');
     };
-
-    // Check on initial page load
-    setTimeout(handleAdminRoute, 120);
-
-    // Listen for URL hash changes (#admin)
-    window.addEventListener('hashchange', handleAdminRoute);
+    adminRoute();
+    window.addEventListener('hashchange', adminRoute);
   }
 
   bindGlobalEvents() {
@@ -626,7 +602,7 @@ class AracribsApp {
       ) {
         reply = 'Cash on delivery is available with a ₹99 handling fee.';
       } else if (lower.includes('admin') || lower.includes('login') || lower.includes('console')) {
-        reply = 'Use the account icon above to sign in and view your orders.';
+        reply = lower.includes('admin') ? 'Store staff can sign in at /admin.' : 'Use the account icon above to sign in and view your orders.';
       }
 
       const botDiv = document.createElement('div');

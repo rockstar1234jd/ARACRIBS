@@ -60,7 +60,7 @@ export const header = `
 <div class="dispatch">${icon('Truck')} Free shipping across India on orders over ₹2,500 <span>•</span> <span>10% off with <b>CRIB10</b></span></div>
 <header id="siteHeader" class="mast">
   <div class="frame mast-row">
-    <a href="#" class="mark" aria-label="Aracribs home"><img src="/favicon.svg" alt="">ARACRIBS</a>
+    <a href="#" class="mark" aria-label="Aracribs home"><span class="emblem"></span><span class="wordmark"></span></a>
     <button id="mobileMenuBtn" aria-expanded="false" aria-controls="mainNav" aria-label="Menu">${icon('Menu')}${icon('X')}</button>
     <nav id="mainNav" aria-label="Main">
       <details><summary>Shop ${icon('ChevronDown')}</summary>

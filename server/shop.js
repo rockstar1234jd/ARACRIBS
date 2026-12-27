@@ -34,10 +34,20 @@ export function product(body, previous) {
   check(Number.isInteger(price) && price > 0 && price <= 1000000, 'Enter a whole price in rupees.');
   check(Number.isInteger(stockCount) && stockCount >= 0 && stockCount <= 100000, 'Invalid stock.');
   check(CATEGORIES.some((c) => c.id === category && category !== 'all'));
-  const name = field(body.name ?? previous?.name, 130);
-  const tagline = body.tagline ? field(body.tagline, 300) : previous?.tagline || name;
+  const productText = (value, max) =>
+    field(typeof value === 'string' ? value.replaceAll('"', '″') : value, max);
+  const name = productText(body.name ?? previous?.name, 130);
+  const tagline = body.tagline ? productText(body.tagline, 300) : previous?.tagline || name;
   const base = { name, tagline, category, price, stockCount, inStock: stockCount > 0 };
-  if (previous) return { ...previous, ...base };
+  if (previous) {
+    check(category === previous.category, 'Category cannot be changed for an existing product.');
+    return {
+      ...previous,
+      ...base,
+      description: previous.description === previous.tagline ? tagline : previous.description,
+    };
+  }
+  check(!body.dimensions?.inches || typeof body.dimensions.inches === 'string');
   const inches = field((body.dimensions?.inches || 'See specs').replaceAll('"', '″'));
   return {
     ...base,
@@ -62,8 +72,8 @@ export function product(body, previous) {
     ventilation: '—',
   };
 }
-const bundle = 'Complete Bioactive 3-Piece Kit (15% Off)';
-const extras = ['arachnidirt-original-4qt', 'virgin-cork-bark-round-6in'];
+export const bundle = 'Complete Bioactive 3-Piece Kit (15% Off)';
+export const extras = ['arachnidirt-original-4qt', 'virgin-cork-bark-round-6in'];
 
 function reserve(products, id, quantity) {
   const p = products.find((p) => p.id === id);
@@ -143,15 +153,24 @@ export async function placeOrder(q, data, user) {
   return order;
 }
 
-export async function changeStatus(q, number, { status, trackingNumber }) {
+export async function changeStatus(q, number, { status, trackingNumber, collected, expectedStatus }) {
   const products = await catalog(q, true);
+  check(/^AC-[A-F0-9]{16}$/.test(number));
   const id = number.slice(3).toLowerCase();
   const [row] = await q('SELECT data FROM ac_orders WHERE id=?', [id]);
   check(row, 'Order not found', 404);
   const record = JSON.parse(row.data),
     { order } = record;
-  check(['Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'].includes(status));
+  const statuses = ['Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
+  check(statuses.includes(status));
+  if (expectedStatus !== undefined)
+    check(expectedStatus === order.orderStatus, 'Order changed. Refresh and retry.', 409);
   if (order.orderStatus !== status) {
+    check(
+      statuses.indexOf(status) > statuses.indexOf(order.orderStatus),
+      'Order cannot move backwards.',
+      409,
+    );
     check(!['Cancelled', 'Delivered'].includes(order.orderStatus), 'Order already closed', 409);
     if (status === 'Cancelled') {
       for (const item of order.items) {
@@ -168,7 +187,17 @@ export async function changeStatus(q, number, { status, trackingNumber }) {
     }
     order.orderStatus = status;
   }
-  if (trackingNumber) order.trackingNumber = field(trackingNumber, 80);
+  if (trackingNumber !== undefined && status !== 'Cancelled')
+    order.trackingNumber = trackingNumber === '' ? '' : field(trackingNumber, 80);
+  if (collected === true) {
+    check(
+      status === 'Delivered' && order.paymentMethod === 'Cash on delivery',
+      'Only delivered COD orders can be marked collected.',
+      409,
+    );
+    order.paymentStatus = 'PAID';
+    order.collectedAt ??= new Date().toISOString();
+  }
   await q('UPDATE ac_orders SET data=? WHERE id=?', [JSON.stringify(record), id]);
   return order;
 }

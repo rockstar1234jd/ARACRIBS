@@ -4,7 +4,18 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { randomBytes, createHash, randomUUID } from 'node:crypto';
 import { transaction, catalog, save, hosted } from './database.js';
-import { check, field, phone, email, address, product, placeOrder, changeStatus } from './shop.js';
+import {
+  bundle,
+  extras,
+  check,
+  field,
+  phone,
+  email,
+  address,
+  product,
+  placeOrder,
+  changeStatus,
+} from './shop.js';
 
 const app = express();
 export default app;
@@ -104,6 +115,12 @@ app.post(['/api/auth/register', '/api/auth/login'], async (req, res) => {
       );
       check(inserted.length, 'Email already registered.', 409);
     }
+    if (!register) {
+      const [current] = await q('SELECT hash,role FROM ac_users WHERE id=?' + (hosted ? ' FOR UPDATE' : ''), [
+        user.id,
+      ]);
+      check(current?.hash === user.hash && current.role === user.role, 'Please sign in again.', 401);
+    }
     await q('DELETE FROM ac_sessions WHERE expires<=? OR digest=?', [Date.now(), req.sid || '']);
     await q('INSERT INTO ac_sessions VALUES(?,?,?)', [digest(token), user.id, Date.now() + ttl]);
   });
@@ -115,6 +132,30 @@ app.post(['/api/auth/register', '/api/auth/login'], async (req, res) => {
 app.get('/api/auth/me', (req, res) => res.json(req.user || null));
 app.post('/api/auth/logout', async (req, res) => {
   if (req.sid) await transaction((q) => q('DELETE FROM ac_sessions WHERE digest=?', [req.sid]));
+  res.clearCookie('ac_session', cookie).json({ ok: true });
+});
+app.put('/api/admin/password', admin, limited(8), async (req, res) => {
+  const { currentPassword, password } = req.body;
+  check(typeof currentPassword === 'string' && Buffer.byteLength(currentPassword) <= 72);
+  check(
+    typeof password === 'string' &&
+      password.length >= 12 &&
+      Buffer.byteLength(password) <= 72 &&
+      password !== currentPassword,
+    'Choose a different password with at least 12 characters and at most 72 bytes.',
+  );
+  const [user] = await transaction((q) => q('SELECT hash FROM ac_users WHERE id=?', [req.user.id]));
+  check(user && (await bcrypt.compare(currentPassword, user.hash)), 'Current password is incorrect.', 400);
+  const hash = await bcrypt.hash(password, 12);
+  await transaction(async (q) => {
+    const rows = await q("UPDATE ac_users SET hash=? WHERE id=? AND hash=? AND role='admin' RETURNING id", [
+      hash,
+      req.user.id,
+      user.hash,
+    ]);
+    check(rows.length, 'Please sign in again.', 401);
+    await q('DELETE FROM ac_sessions WHERE owner=?', [req.user.id]);
+  });
   res.clearCookie('ac_session', cookie).json({ ok: true });
 });
 app.put('/api/auth/address', member, async (req, res) => {
@@ -156,8 +197,30 @@ async function edit(req, res) {
     } else {
       const idx = products.findIndex((p) => p.id === req.params.id);
       check(idx >= 0, 'Product not found', 404);
-      if (req.method === 'DELETE') [result] = products.splice(idx, 1);
-      else result = products[idx] = product(req.body, products[idx]);
+      const before = products[idx];
+      if (req.body.expectedStock !== undefined)
+        check(
+          req.body.expectedStock === before.stockCount,
+          'Stock changed. Refresh inventory and retry.',
+          409,
+        );
+      if (req.method === 'DELETE') {
+        const rows = await q('SELECT data FROM ac_orders');
+        check(
+          !rows.some((row) => {
+            const { order } = JSON.parse(row.data);
+            return (
+              !['Cancelled', 'Delivered'].includes(order.orderStatus) &&
+              order.items.some(
+                (line) => line.id === before.id || (line.variant === bundle && extras.includes(before.id)),
+              )
+            );
+          }),
+          'This product belongs to an open order. Set stock to zero to pause sales.',
+          409,
+        );
+        [result] = products.splice(idx, 1);
+      } else result = products[idx] = product(req.body, products[idx]);
     }
     await save(q, products);
     return result;
@@ -191,7 +254,9 @@ app.get('/api/admin/analytics', admin, async (req, res) => {
     await transaction(async (q) => {
       const orders = await listOrders(q, req.user);
       const [{ n }] = await q('SELECT COUNT(*) AS n FROM ac_users');
+      const [news] = await q('SELECT COUNT(*) AS n FROM ac_news');
       return {
+        subscribers: Number(news.n),
         totalProducts: (await catalog(q)).length,
         totalOrders: orders.length,
         totalUsers: Number(n),
@@ -208,13 +273,11 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown API route.'
 app.use((err, req, res, next) => {
   const status = err.httpCode || (err.status === 413 ? 413 : err.status === 400 ? 400 : 503);
   if (status === 503) console.error('Service unavailable', err.code || err.name);
-  res
-    .status(status)
-    .json({
-      error: err.httpCode
-        ? err.message
-        : status === 503
-          ? 'Store unavailable. Please try again later.'
-          : 'Invalid request.',
-    });
+  res.status(status).json({
+    error: err.httpCode
+      ? err.message
+      : status === 503
+        ? 'Store unavailable. Please try again later.'
+        : 'Invalid request.',
+  });
 });
