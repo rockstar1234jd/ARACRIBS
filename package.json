@@ -10,7 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "promote": "node server/promote.js"
+    "promote": "node server/promote.js",
+    "prebuild": "node server/provision-owner.js"
   },
   "devDependencies": {
     "vite": "^8.3.4"
